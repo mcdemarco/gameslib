@@ -28,6 +28,6 @@ Remaining Gnostica functionality:
 	- #146 - After the rebase, deal with translation of the power names (SPECIAL_POWER_NAMES and the capitalized primitives in the key). (done?)
 	- #147 - Ko variant. @done(2026-11-13)
 	- #148 - Card redistribution variants. @done(2026-11-13)
-	- #149 - Replace the hyphen (on court and major arcana cards) with a different character or icon
+	- #149 - Replace the hyphen (on court and major arcana cards) with a different character or icon @done(2026-11-25)
 	- #150 - Add contrast to the text colors in letters display mode.
 		

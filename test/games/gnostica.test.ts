@@ -1368,7 +1368,7 @@ describe("Gnostica: activate/play - major arcana chaining", () => {
         expect(line.textParams).to.include({ player: "Player 1", target: "Bob" });
     });
 
-    it("the letters display prints power uids instead of icons, with an em dash for an empty slot", () => {
+    it("the letters display prints power uids instead of icons, with a ring for an empty slot", () => {
         const g = testGame({
             board: [{ x: 0, y: 0, uid: "05", pieces: [[1, 1, "U"]] }, { x: 1, y: 0, uid: "AC" }],
             hands: [filler, filler],
@@ -1383,21 +1383,27 @@ describe("Gnostica: activate/play - major arcana chaining", () => {
         expect(plain.hierophant.some(l => l.text === "H")).to.be.false;
 
         const letters = layers({ altDisplay: "letters" });
-        expect(letters.hierophant.map(l => l.text).filter(t => t !== undefined && t.length > 0 && !/^[IVX]+$/.test(t))).to.deep.equal(["\u00A0H", "\u2014", "\u2014"]);
+        expect(letters.hierophant.map(l => l.text).filter(t => t !== undefined && t.length > 0 && !/^[IVX]+$/.test(t))).to.deep.equal(["\u00A0H"]);
+        expect(letters.hierophant.filter(l => l.name === "circle")).to.have.length(2);
         expect(letters.hierophant.some(l => l.name === "gnostica-transform")).to.be.false;
         expect(letters.ace.some(l => l.text === "\u00A0C")).to.be.true;
     });
 
-    it("the icons display prints bare icons without circles, with an em dash for an empty slot", () => {
+    it("prints bare icons by default, with a ring for an empty slot, and circles them only in the circles display", () => {
         const g = testGame({
             board: [{ x: 0, y: 0, uid: "05", pieces: [[1, 1, "U"]] }],
             hands: [filler, filler],
         });
-        type Layer = { text?: string; name?: string };
-        const legend = (g.render({ altDisplay: "icons" }).at(-1) as unknown as { legend: Record<string, Layer[]> }).legend;
-        expect(legend.c05.some(l => l.name === "gnostica-transform")).to.be.true;
-        expect(legend.c05.some(l => l.name === "piece")).to.be.false;
-        expect(legend.c05.filter(l => l.text === "\u2014")).to.have.length(2);
+        type Layer = { text?: string; name?: string; colour?: unknown };
+        const card = (opts?: { altDisplay: string }) => (g.render(opts).at(-1) as unknown as { legend: Record<string, Layer[]> }).legend.c05;
+        const bare = card();
+        expect(bare.some(l => l.name === "gnostica-transform")).to.be.true;
+        expect(bare.filter(l => l.name === "circle")).to.have.length(2);
+        expect(bare.some(l => l.name === "piece")).to.be.false;
+        expect(bare.some(l => l.text === "\u2014")).to.be.false;
+        const circled = card({ altDisplay: "circles" });
+        expect(circled.filter(l => l.name === "piece").map(l => l.colour)).to.deep.equal(["_context_board", "_context_board", "_context_board"]);
+        expect(circled.some(l => l.name === "gnostica-transform")).to.be.true;
     });
 
     it("World: while its borrowed card is still to be picked, the major arcana it may borrow are marked with an enter annotation", () => {

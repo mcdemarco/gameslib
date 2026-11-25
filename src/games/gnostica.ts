@@ -5920,9 +5920,9 @@ export class GnosticaGame extends GameBaseSequenced {
                             // icon glyph alone reads too thin/low-contrast next to the turn-order rows' own solid pyramids.
                             legend[key] = displays.includes("letters")
                                 ? [this.markText(mark, 0.6)]
-                                : displays.includes("icons")
-                                    ? [{ name: mark, scale: 0.8 }]
-                                    : [{ name: "piece", colour: "_context_board" }, { name: mark, scale: 0.5 }];
+                                : displays.includes("circles")
+                                    ? [{ name: "piece", colour: "_context_board" }, { name: mark, scale: 0.5 }]
+                                    : [{ name: mark, scale: 0.8 }];
                         }
                         list.push({ piece: key, name: displays.includes("power-names") ? names[i] : "" });
                     }
@@ -6372,20 +6372,18 @@ export class GnosticaGame extends GameBaseSequenced {
         const iconShift = spaced ? 1075 : 375;
         const pushCircle = (xdir: number, ydir: number, mark?: string) => {
             // Without circles an empty slot needs its own mark, and a glyph-relative nudge is scaled with the glyph, so the shift that centres one where the circle would be depends on its size.
-            const letters = displays.includes("letters");
-            if (letters || displays.includes("icons")) {
-                const bare = !letters && mark !== undefined;
-                // A bare icon, with no circle around it, is drawn larger than one inside a circle.
-                const markScale = bare ? 1.25 * iconScale : rankScale;
+            if (!displays.includes("circles")) {
+                // A bare icon, with no circle around it, is drawn larger than one inside a circle; an empty slot is a ring, a little larger in proportion on a board card.
+                const markScale = mark === undefined ? (spaced ? 0.65 : 0.5) * iconScale : displays.includes("letters") ? rankScale : 1.25 * iconScale;
                 const shift = corner * circleScale / markScale;
                 const nudge = { dx: xdir * shift, dy: ydir * shift };
-                if (bare) {
-                    stack.push({ name: mark, scale: markScale, nudge, orientation: "vertical" });
-                } else {
+                if (mark === undefined) {
+                    stack.push({ name: "circle", colour: "_context_strokes", scale: markScale, nudge, orientation: "vertical" });
+                } else if (displays.includes("letters")) {
                     // Uids are drawn at the ranks' size; a one-character uid gets a leading space, like a one-character rank's trailing one.
-                    // The letters display prints a dash where a card has a slot but no power in it.
-                    const text = mark === undefined ? "\u2014" : mark.length === 1 ? `\u00A0${mark}` : mark;
-                    stack.push(this.markText(text, markScale, nudge));
+                    stack.push(this.markText(mark.length === 1 ? `\u00A0${mark}` : mark, markScale, nudge));
+                } else {
+                    stack.push({ name: mark, scale: markScale, nudge, orientation: "vertical" });
                 }
                 return;
             }
