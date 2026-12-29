@@ -1277,6 +1277,72 @@ describe("Gnostica: activate/play - major arcana chaining", () => {
         expect(lovers.board.get("j0")?.pieces.length ?? 0).eq(0); // a final landing in the void destroys it
     });
 
+    it("a Chariot's piece in the void can be clicked onward, with or without a new facing and past another minion", () => {
+        const g = testGame({
+            board: [
+                { x: 0, y: 0, uid: "07", pieces: [[1, 3, "W"], [1, 1, "E"]] },
+                { x: 1, y: 0, uid: "AR" },
+            ],
+            hands: [filler, filler],
+        });
+        const buttons = (move: string): string[] => {
+            const h = g.clone();
+            h.move(move, { partial: true });
+            expect(h.board.get("j0")?.pieces.length).eq(1);
+            const rep = h.render().at(-1) as unknown as { areas: { type: string; buttons?: { value: string }[] }[] };
+            return rep.areas.find(a => a.type === "buttonBar")!.buttons!.map(b => b.value);
+        };
+        const clickCell = (move: string, x: number, y: number): string => {
+            const h = g.clone();
+            h.move(move, { partial: true });
+            const { minX, minY } = h.renderWindow();
+            return g.handleClick(move, y - minY, x - minX).move;
+        };
+        const landed = "use 07/with m0.3 move m0.3 3";
+        expect(buttons(landed)).to.include("skip_reorient");
+        expect(g.handleClick(landed, -1, -1, "_btn_skip_reorient").move).eq(`${landed}/with`);
+        expect(buttons(`${landed}/with`)).to.include("undo");
+        expect(clickCell(`${landed}/with`, -3, 0)).eq(`${landed}/with j0.3`);
+
+        const turned = clickCell(landed, -2, 0);
+        expect(turned).eq(`${landed} orient E`);
+        const acting = clickCell(turned, -3, 0);
+        expect(buttons(acting)).to.include("target_j0.3");
+        const aimed = g.handleClick(acting, -1, -1, "_btn_target_j0.3").move;
+        const back = clickCell(aimed, 0, 0);
+        expect(back).eq(`${landed} orient E/with j0.3 move j0.3 3`);
+        g.move(back);
+        expect(g.board.get("m0")!.pieces.map(p => p.size).sort()).to.deep.equal([1, 3]);
+    });
+
+    it("reads a distance click against the board as shown after a first move that widened it", () => {
+        const g = testGame({
+            board: [{ x: -1, y: 0, uid: "AR" }, { x: 0, y: 0, uid: "07", pieces: [[1, 3, "W"]] }, { x: 1, y: 0, uid: "AC" }],
+            hands: [filler, filler],
+        });
+        const move = "use 07/with m0.3 move l0 1/with m0.3 move m0.3";
+        const h = g.clone();
+        h.move(move, { partial: true });
+        const { minX, minY } = h.renderWindow();
+        expect(g.handleClick(move, 0 - minY, -2 - minX).move).eq(`${move} 2`);
+    });
+
+    it("the Emperor and the Moon offer the distance into a full territory, which an ordinary Rod does not", () => {
+        const g = testGame({
+            board: [
+                { x: 0, y: 0, uid: "6R", pieces: [[1, 2, "E"]] },
+                { x: 1, y: 0, uid: "9D", pieces: [[2, 1, "N"], [2, 2, "W"], [2, 1, "S"]] },
+                { x: 2, y: 0, uid: "AC" },
+            ],
+            hands: [["04", "18", "AR"], filler],
+        });
+        const moveOwn = (seed: string): string => g.handleClick(seed, -1, -1, "_btn_target_m0.2").move;
+        expect(moveOwn("play 04/skip")).eq("play 04/skip/with m0.2 move m0.2");
+        expect(moveOwn("play 18")).eq("play 18/with m0.2 move m0.2");
+        expect(moveOwn("play AR")).eq("play AR/with m0.2 move m0.2 2");
+        expect(g.validateMove("play 04/skip/with m0.2 move m0.2 1").valid).to.be.true;
+    });
+
     it("renders a Chariot's waypoint in the void, inside the window", () => {
         const waypoint = testGame({ board: [{ x: 0, y: 0, uid: "07", pieces: [[1, 3, "W"]] }], hands: [filler, filler] });
         waypoint.move(`use 07/with m0.3 move m0.3 3 orient E`, { partial: true });
@@ -7053,6 +7119,14 @@ describe("Gnostica: previews that once crashed", () => {
         const g = testGame({ board: [{ x: 0, y: 0, uid: "07", pieces: [[1, 3, "W"]] }], hands: [filler, filler] });
         g.move("use 07/with m0.3 move m0.3 3/with j0.3 move j0.3 1");
         expect(() => new GnosticaGame(g.serialize()).render()).to.not.throw();
+    });
+
+    it("keeps the arrow of a Chariot coming back from the void inside the board", () => {
+        const g = testGame({ board: [{ x: 0, y: 0, uid: "07", pieces: [[1, 3, "W"]] }], hands: [filler, filler] });
+        g.move("use 07/with m0.3 move m0.3 3 orient E/with j0.3 move j0.3 3");
+        const { minX, minY } = g.renderWindow();
+        const rep = g.render().at(-1) as unknown as { annotations: { type: string; targets: { row: number; col: number }[] }[] };
+        expect(rep.annotations.find(a => a.type === "move")!.targets).to.deep.equal([{ row: 0 - minY, col: 0 }, { row: 0 - minY, col: 0 - minX }]);
     });
 });
 

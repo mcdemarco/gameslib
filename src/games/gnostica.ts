@@ -2904,7 +2904,7 @@ export class GnosticaGame extends GameBaseSequenced {
         const piece = pending.minion.piece;
         const legal: number[] = [];
         for (let dist = 1; dist <= piece.size; dist++) {
-            if (this.checkMovePiece(pending.minion, target.ref, dist) === undefined) {
+            if (this.checkMovePiece(pending.minion, target.ref, dist, pending.opts) === undefined) {
                 legal.push(dist);
             }
         }
@@ -3394,11 +3394,10 @@ export class GnosticaGame extends GameBaseSequenced {
         return this.stepMove(pending, { targetPiece: targetRef });
     }
 
-    // The board as the client currently shows it: the move applied on a scratch clone whenever it's previewable, otherwise this.board unchanged.
+    // The board as the client currently shows it: the move applied on a scratch clone whenever it's valid, finished or not, otherwise this.board unchanged.
     private previewBoard(parsed: IParsedMove): GnosticaBoard {
         const move = this.moveString(parsed);
-        const result = this.validateMove(move);
-        if (!result.valid || (result.complete ?? -1) < 0 && result.canrender !== true) {
+        if (!this.validateMove(move).valid) {
             return this.board;
         }
         const scratch = this.scratchClone();
@@ -4398,7 +4397,7 @@ export class GnosticaGame extends GameBaseSequenced {
 
     // One ordinary power segment: false while a preview's step is still unfinished (its arguments, or the minion it needs, aren't chosen yet).
     // The `with` minion is only looked up for Rods and orient, the verbs that read it. `waypoint`: a Rods move into the void that a following move continues from (Chariot)
-    // leaves the piece standing; `previewWaypoint` is the same for a preview with nothing following yet.
+    // leaves the piece standing; `previewWaypoint` is the same for a preview whose following move isn't built yet.
     private applyPlainStep(step: IStep, next: IStep | undefined, previewWaypoint: boolean): boolean {
         if ((step.complete ?? -1) < 0) {
             return false;
@@ -4408,7 +4407,7 @@ export class GnosticaGame extends GameBaseSequenced {
         if ((step.action === "move" || step.action === "orient") && this.isMinionCellStillNarrowing(minionRef, pool, step.action === "move" ? "R" : undefined)) {
             return false;
         }
-        this.applyVerb(() => this.resolvePieceRefTrusted(minionRef, pool), step, step.action === "move" && (next === undefined ? previewWaypoint : next.action === "move"));
+        this.applyVerb(() => this.resolvePieceRefTrusted(minionRef, pool), step, step.action === "move" && (previewWaypoint || next?.action === "move"));
         return true;
     }
 
@@ -4664,7 +4663,6 @@ export class GnosticaGame extends GameBaseSequenced {
             sameTargetWanted = undefined;
             // Strict rules first: a two-step shortcut's waiver only applies when the card's next step was actually supplied.
             const followed = i < steps.length;
-            let paired = followed;
             // The shortcut is only for when both actions HAPPEN to hit the same target: the step is held to the same target only if it was legal solely thanks to its waiver.
             const waiverNeeded = !(followed && "primitive" in step)
                 || "key" in (clone ?? this).validatePowerStep(step, top.minions, istep, cardDef, stepIndex, cardDef.powers.length, isFreshRootFool, borrowedForStep, false);
@@ -4674,7 +4672,6 @@ export class GnosticaGame extends GameBaseSequenced {
                 const optimistic = (clone ?? this).validatePowerStep(step, top.minions, istep, cardDef, stepIndex, cardDef.powers.length, isFreshRootFool, borrowedForStep, true);
                 if (!("key" in optimistic)) {
                     awaitingPair = true;
-                    paired = true;
                     stepResult = optimistic;
                 }
             }
@@ -4699,7 +4696,7 @@ export class GnosticaGame extends GameBaseSequenced {
             }
             // The step's real effect, applied to a throwaway copy that later steps then validate against.
             clone ??= this.scratchClone();
-            const outcome: IStepOutcome = clone.applyPowerStep(step, top.minions, istep, cardDef, stepIndex, cardDef.powers.length, true, borrowedForStep, paired) ?? {};
+            const outcome: IStepOutcome = clone.applyPowerStep(step, top.minions, istep, cardDef, stepIndex, cardDef.powers.length, true, borrowedForStep) ?? {};
             const held = record.held;
             if (held !== undefined && held.istep === istep) {
                 held.softComplete = outcome.softComplete === true;
@@ -4786,7 +4783,7 @@ export class GnosticaGame extends GameBaseSequenced {
     // "primitive" steps expect <minionRef> <mode> <args...> (same grammar as minor arcana); "special" steps have their own bespoke shapes. High Priestess alone has no minion reference at all.
     public applyPowerStep(
         step: PowerStep, minions: IPieceRef[], istep: IStep | undefined, def: MajorArcanaDef, stepIndex: number, totalSteps: number, partial: boolean,
-        borrowedPower?: string, paired = true,
+        borrowedPower?: string,
     ): IStepOutcome | undefined {
         if ("special" in step && step.special === "worldUseAny") {
             // The borrowed card is named "as <uid>" in the head, never a step segment - this step takes no minion of its own and just hands off to that card's entry.
@@ -4818,7 +4815,7 @@ export class GnosticaGame extends GameBaseSequenced {
             return undefined; // still skipped so far
         }
         // The only card-derived fact apply still needs: Chariot's relaxed mid-chain landing.
-        const waypoint = "primitive" in step && this.computeShortcutOpts(def, step.primitive, stepIndex, totalSteps, step.opts, paired).skipLandingCheck === true;
+        const waypoint = "primitive" in step && this.computeShortcutOpts(def, step.primitive, stepIndex, totalSteps, step.opts).skipLandingCheck === true;
         const outcome = this.applyVerb(() => minion, istep!, waypoint);
         // The trade happens on commit, so a power that follows it can't be checked until then.
         if ("special" in step && step.special === "tradeHands" && stepIndex + 1 < totalSteps) {
@@ -5981,11 +5978,12 @@ export class GnosticaGame extends GameBaseSequenced {
                     const [x, y] = GnosticaBoard.algebraic2coords(r.where);
                     annotations.push({ type: "enter", targets: [{ row: y - minY, col: x - minX }] });
                 } else if (r.type === "move" && r.from !== undefined && r.to !== undefined) {
-                    const [fx, fy] = GnosticaBoard.algebraic2coords(r.from);
-                    const [tx, ty] = GnosticaBoard.algebraic2coords(r.to);
-                    // A push into the void ends outside the window, so its arrow stops at the edge.
-                    const end = { row: Math.min(Math.max(ty - minY, 0), height - 1), col: Math.min(Math.max(tx - minX, 0), width - 1) };
-                    annotations.push({ type: "move", targets: [{ row: fy - minY, col: fx - minX }, end] });
+                    // A push into the void ends outside the window, and a Chariot's return from it starts there, so the arrow is cut off at the edge.
+                    const [from, to] = [r.from, r.to].map(cell => {
+                        const [x, y] = GnosticaBoard.algebraic2coords(cell);
+                        return { row: Math.min(Math.max(y - minY, 0), height - 1), col: Math.min(Math.max(x - minX, 0), width - 1) };
+                    });
+                    annotations.push({ type: "move", targets: [from, to] });
                 }
             }
             if (last) {
