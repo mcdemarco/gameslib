@@ -67,6 +67,7 @@ describe("Gnostica parsing", () => {
 
         expect(g.parseMove("use 9D/with l1.1 grow l1.1")).to.have.deep.property("valid", true);
         expect(g.parseMove("discard AC KS draw 2")).to.have.deep.property("valid", true);
+        expect(g.parseMove("discard UC ZS draw 2")).to.have.deep.property("valid", true);
         expect(g.parseMove("bid 2")).to.have.deep.property("valid", true);
         expect(g.parseMove("redraw AC KS 5D")).to.have.deep.property("valid", true);
         expect(g.parseMove("pass")).to.have.deep.property("valid", false);

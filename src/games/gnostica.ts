@@ -1262,7 +1262,7 @@ export class GnosticaGame extends GameBaseSequenced {
         const STEPWORDS = ["discard", "draw", "orient", "skip", "with"];
         const OTHERWORDS = ["as", "at", "create", "draw", "fly", "grow", "last", "move", "orient", "replace", "shrink", "to", "trade", "via"];
 
-        const CARD_UID_RE = /^((a|10|[2-9]|p|n|q|k)[crds]|\d{2})$/i;
+        const CARD_UID_RE = /^((a|10|[2-9]|p|n|q|k|[u-z])[crds]|\d{2})$/i;
         const CELL_RE = /^[a-z]{1,2}(0|-?[1-9]\d*)$/;
         const DIRECTION_RE = /^[NESWU]\??$/i;
         const PIECE_REF_RE = /^[a-z]{1,2}(0|-?[1-9]\d*)(\.[1-3](\.[NESWU])?(\.[1-6])?)?$/;
