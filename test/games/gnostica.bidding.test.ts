@@ -23,6 +23,25 @@ describe("Gnostica: bidding variant, stage 1 (opening bid)", () => {
         expect(() => g.move("discard")).to.throw();
     });
 
+    it("prompts for a bid, then for as many pool cards as the player has bid, then for a first placement", () => {
+        addResource("en");
+        const g = new GnosticaGame(2, ["bidding"]);
+        g.hands[0] = ["5C", "KS", "AC", "2C", "3C", "4C"];
+        g.hands[1] = ["5R", "QS", "AR", "2R", "3R", "4R"];
+        const prompt = (key: string, count?: number): string => i18next.t(`apgames:validation.gnostica.INITIAL_INSTRUCTIONS_${key}`, { count });
+        expect(g.validateMove("").message).eq(prompt("BID"));
+        g.move("bid 1");
+        g.move("bid 1"); // a tie, so both bid again
+        expect(g.validateMove("").message).eq(prompt("BID"));
+        g.move("bid 1");
+        g.move("bid 1");
+        expect(g.phase).eq("redraw");
+        expect(g.validateMove("").message).eq(prompt("REDRAW", 2)).and.to.include("2 cards");
+        g.move(`redraw ${g.biddingPool!.slice(0, 2).join(" ")}`);
+        g.move(`redraw ${g.biddingPool!.join(" ")}`);
+        expect(g.validateMove("").message).eq(prompt("PLACE"));
+    });
+
     it("rejects a bad bid position (zero, out of range, non-numeric)", () => {
         const g = new GnosticaGame(2, ["bidding"]);
         expect(() => g.move("bid 0")).to.throw();

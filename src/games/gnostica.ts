@@ -48,6 +48,9 @@ export const gameApgamesEn = {
         HERMIT_NEEDS_EMPTY: "The Hermit (VIIII) cannot move a piece to an occupied card.",
         HIEROPHANT_MUST_TARGET_ENEMY: "The Hierophant (V) must target an enemy piece.",
         HIEROPHANT_SKIPPED_NO_TARGET: "There is no enemy piece for {{card}} to replace, so that part of its power will be skipped when you submit.",
+        INITIAL_INSTRUCTIONS_BID: "Click a card in your hand to bid it for the turn order.",
+        INITIAL_INSTRUCTIONS_REDRAW_one: "Click a card in the bidding pool to draw it.",
+        INITIAL_INSTRUCTIONS_REDRAW_other: "Click {{count}} cards in the bidding pool to draw them.",
         INITIAL_INSTRUCTIONS_PLACE: "Place one 1-pip pyramid onto the board on any unoccupied territory or wasteland space.",
         INVALID_MOVE: "The move was malformed. {{reason}}",
         KO: "In the ko variant, you may not repeat the game state from the end of your previous turn.",
@@ -952,6 +955,14 @@ export class GnosticaGame extends GameBaseSequenced {
         if (m.length === 0) {
             result.valid = true;
             result.complete = -1;
+            if (this.phase === "bidding") {
+                result.message = i18next.t("apgames:validation.gnostica.INITIAL_INSTRUCTIONS_BID");
+                return result;
+            }
+            if (this.phase === "redraw") {
+                result.message = i18next.t("apgames:validation.gnostica.INITIAL_INSTRUCTIONS_REDRAW", { count: 6 - this.hands[this.currplayer - 1].length });
+                return result;
+            }
             // The real client calls validateMove("") right after every commit to populate the status line; "click a button" fits every state but a fresh placement.
             result.message = i18next.t(
                 this.getContinuedUid() === "02"
