@@ -60,6 +60,7 @@ export const gameApgamesEn = {
         MAGICIAN_NEEDS_AS: "The Magician (I) must choose its suit using the \"as\" keyword.",
         MAY_CONTINUE: "Looks like a valid move. You may submit now, or keep going.",
         MAY_ORIENT: "Looks like a valid move. You may also click the piece's cell, or a cell next to it, to change the way it faces, or click Skip Reorient if it's offered.",
+        LOST_IN_VOID: "If you submit now, the piece in the void will be destroyed.",
         NO_VICTIM_THERE: "There is no such enemy piece in that cell.",
         PAIRED_STEP_REQUIRED: "This move is only legal as the first half of the card's shortcut - add the card's second step, acting on the same piece.",
         SAME_TARGET_REQUIRED: "The card's shortcut only works if its second step acts on the same piece the first step just produced.",
@@ -4563,8 +4564,8 @@ export class GnosticaGame extends GameBaseSequenced {
         let borrowed = false;
         let clone: GnosticaGame | undefined;
         let i = 0;
-        // What the last step taken left open: its facing, more Judgement discards, or a High Priestess draw count.
-        let last = { soft: false, moreDiscards: 0, drawOwed: false };
+        // What the last step taken left open: its facing, more Judgement discards, a High Priestess draw count, or a Chariot's piece waiting in the void.
+        let last = { soft: false, moreDiscards: 0, drawOwed: false, inVoid: false };
         // Set once Moon's own move step genuinely needed its capacity exemption (destination was already at 3); cleared once the attack step destroys a piece there, restoring it.
         let moonRestoreCell: string | undefined;
         // Set when the last step was only legal thanks to a two-step shortcut's waiver, which its (missing) paired second step would have earned.
@@ -4641,7 +4642,8 @@ export class GnosticaGame extends GameBaseSequenced {
                         return { valid: true, complete: -1, message: i18next.t("apgames:validation.gnostica.PAIRED_STEP_REQUIRED") };
                     }
                     // Entry not exhausted: a further step is still optional, so complete:0, though an open facing comes first.
-                    return { valid: true, complete: 0, message: i18next.t(last.soft ? "apgames:validation.gnostica.MAY_ORIENT" : "apgames:validation.gnostica.MAY_CONTINUE") };
+                    const message = i18next.t(last.soft ? "apgames:validation.gnostica.MAY_ORIENT" : "apgames:validation.gnostica.MAY_CONTINUE");
+                    return { valid: true, complete: 0, message: last.inVoid ? `${message} ${i18next.t("apgames:validation.gnostica.LOST_IN_VOID")}` : message };
                 }
                 if ("special" in step && step.special === "magicianChoice") {
                     borrowedForStep = asSuit;
@@ -4736,6 +4738,7 @@ export class GnosticaGame extends GameBaseSequenced {
                 soft: outcome.softComplete === true,
                 moreDiscards: stepResult.mayAddMore ?? 0,
                 drawOwed: "special" in step && step.special === "highPriestess" && istep?.amount === undefined,
+                inVoid: outcome.movedToCell !== undefined && clone.board.classify(outcome.movedToCell) === "void",
             };
             if (outcome.pushPower !== undefined) {
                 walking = { cardUid: outcome.pushPower.cardUid, nextStepIndex: 0, minions: outcome.pushPower.minions };
@@ -4997,8 +5000,14 @@ export class GnosticaGame extends GameBaseSequenced {
             case "C":
                 // The switch on the suit guarantees each cast to that suit's own subset of modes, which TS can't correlate on its own.
                 return this.applyCups(mode as CupsMode, step);
-            case "R":
-                return this.applyRods(minion, mode as TargetMode, step, waypoint);
+            case "R": {
+                const outcome = this.applyRods(minion, mode as TargetMode, step, waypoint);
+                if (!waypoint) {
+                    // A Chariot's second move may leave the piece its first one put in the void still there.
+                    this.returnEvictedPieces([...this.board.entries()].map(([x, y]) => GnosticaBoard.coords2algebraic(x, y)).filter(cell => this.board.classify(cell) === "void"));
+                }
+                return outcome;
+            }
             case "D":
                 return this.applyDiscs(mode as TargetMode, step);
             case "S":

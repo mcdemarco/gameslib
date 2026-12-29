@@ -2180,6 +2180,7 @@
       "MAGICIAN_NEEDS_AS": "The Magician (I) must choose its suit using the \"as\" keyword.",
       "MAY_CONTINUE": "Looks like a valid move. You may submit now, or keep going.",
       "MAY_ORIENT": "Looks like a valid move. You may also click the piece's cell, or a cell next to it, to change the way it faces, or click Skip Reorient if it's offered.",
+      "LOST_IN_VOID": "If you submit now, the piece in the void will be destroyed.",
       "NO_VICTIM_THERE": "There is no such enemy piece in that cell.",
       "PAIRED_STEP_REQUIRED": "This move is only legal as the first half of the card's shortcut - add the card's second step, acting on the same piece.",
       "SAME_TARGET_REQUIRED": "The card's shortcut only works if its second step acts on the same piece the first step just produced.",
@@ -5340,30 +5341,27 @@
     "gnostica": {
       "#icons": {
         "description": "Draw cards with the traditional Gnostica power icons.",
-        "name": "Show icons",
-        "group": "icons"
+        "name": "Show icons"
       },
       "circles": {
         "description": "Draw cards with the traditional Gnostica power icons in circles.",
-        "name": "Show icons in circles",
-        "group": "icons"
+        "name": "Show icons in circles"
       },
       "letters": {
-        "description": "Draw cards using letters instead of icons.",
-        "name": "Show letters",
-        "group": "icons"
+        "description": "Replace all card icons with letters.",
+        "name": "Use letters"
       },
       "card-names": {
-        "description": "Show the name of each major arcana card beneath it in your hand.",
+        "description": "Show (abbreviated) names of major arcana cards in your hand.",
         "name": "Name major arcana in hand"
       },
       "larger-cards": {
-        "description": "Display board cards larger when unoccupied.",
-        "name": "Show larger cards"
+        "description": "On the board, display card icons larger when unoccupied.",
+        "name": "Magnify cards"
       },
       "power-names": {
-        "description": "Name each power beside its icon in the key.",
-        "name": "Name powers in the key"
+        "description": "Display the name of each card power beside its icon in the active card's key.",
+        "name": "Name active powers"
       }
     },
     "go": {

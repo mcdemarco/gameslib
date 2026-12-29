@@ -1315,6 +1315,54 @@ describe("Gnostica: activate/play - major arcana chaining", () => {
         expect(g.board.get("m0")!.pieces.map(p => p.size).sort()).to.deep.equal([1, 3]);
     });
 
+    it("a Chariot's piece left in the void by the second move returns to its owner's stash", () => {
+        const make = (): GnosticaGame => testGame({
+            board: [
+                { x: 0, y: 0, uid: "07", pieces: [[1, 3, "W"], [1, 1, "E"]] },
+                { x: 1, y: 0, uid: "AR" },
+                { x: -2, y: 0, pieces: [[2, 1, "N"]] },
+                { x: -2, y: 1, uid: "AC" },
+            ],
+            hands: [filler, filler],
+        });
+        const landed = "use 07/with m0.3 move m0.3 3";
+        for (const second of [
+            "with m0.1 move m0.1 1", // another minion moves
+            "with j0.3 move k0.1 2", // the piece in the void pushes something else
+        ]) {
+            const move = `${landed} orient E/${second}`;
+            for (const partial of [true, false]) {
+                const g = make();
+                const before = g.stashes.get(1)![2];
+                g.move(move, { partial });
+                expect(g.board.get("j0"), `${move} ${partial}`).to.be.undefined;
+                expect(g.stashes.get(1)![2]).eq(before + 1);
+                expect(() => g.render()).to.not.throw();
+            }
+        }
+        const waiting = make();
+        waiting.move(`${landed} orient E/with m0.1 move m0.1`, { partial: true });
+        expect(waiting.board.get("j0")?.pieces.length).eq(1); // the second move isn't finished yet
+    });
+
+    it("warns that submitting destroys a Chariot's piece waiting in the void, and only then", () => {
+        const g = testGame({
+            board: [{ x: 0, y: 0, uid: "07", pieces: [[1, 3, "W"]] }, { x: 1, y: 0, uid: "06", pieces: [[1, 3, "E"]] }],
+            hands: [filler, filler],
+        });
+        const warning = i18next.t("apgames:validation.gnostica.LOST_IN_VOID");
+        const landed = "use 07/with m0.3 move m0.3 3";
+        for (const move of [landed, `${landed} orient E`]) {
+            expect(g.validateMove(move)).to.deep.include({ valid: true, complete: 0 });
+            expect(g.validateMove(move).message).to.include(warning);
+        }
+
+        for (const move of ["use 07/with m0.3 move m0.3 1", `${landed} orient E/with j0.3 move j0.3 3`, "use 06/with n0.3 move n0.3 3"]) {
+            expect(g.validateMove(move).valid).to.be.true;
+            expect(g.validateMove(move).message).to.not.include(warning);
+        }
+    });
+
     it("reads a distance click against the board as shown after a first move that widened it", () => {
         const g = testGame({
             board: [{ x: -1, y: 0, uid: "AR" }, { x: 0, y: 0, uid: "07", pieces: [[1, 3, "W"]] }, { x: 1, y: 0, uid: "AC" }],
