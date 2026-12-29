@@ -3589,6 +3589,15 @@ describe("Gnostica: handleClick - minor arcana power steps", () => {
             });
             expect(cups.handleClick("use AC", -1, -1, "_btn_target_new").message).eq(i18next.t("apgames:validation.gnostica.CLICK_HAND"));
 
+            // The Wheel of Fortune may draw the new territory instead, which is the only way with no spot card in hand.
+            const wheel = testGame({
+                board: [{ x: 1, y: 0, uid: "10", pieces: [[1, 1, "E"]] }],
+                hands: [["03", "KS"], filler], drawPile: ["2R"],
+            });
+            const create = wheel.handleClick("use 10", -1, -1, "_btn_target_new");
+            expect(create.message).eq(i18next.t("apgames:validation.gnostica.CLICK_HAND_OR_DRAW"));
+            expect(wheel.handleClick(create.move, -1, -1, "_btn_drawn")).to.deep.include({ valid: true, complete: 1 });
+
             const discs = testGame({
                 board: [{ x: 1, y: 0, uid: "AD", pieces: [[1, 1, "E"]] }, { x: 2, y: 0, uid: "2R", pieces: [] }],
                 hands: [["KR", "2S"], filler],
@@ -3599,13 +3608,66 @@ describe("Gnostica: handleClick - minor arcana power steps", () => {
         it("Hermit names the destination click once its target (piece or territory) is chosen", () => {
             addResource("en");
             const g = testGame({
-                board: [{ x: 1, y: 0, uid: "09", pieces: [[1, 1, "E"]] }, { x: 2, y: 0, uid: "AR", pieces: [[2, 1, "U"]] }],
+                board: [{ x: 1, y: 0, uid: "09", pieces: [[1, 1, "E"]] }, { x: 2, y: 0, uid: "AR", pieces: [[1, 1, "U"]] }],
                 hands: [["03", "2S"], filler],
             });
             const expected = i18next.t("apgames:validation.gnostica.CLICK_CELL");
             expect(expected).to.not.eq("");
             expect(g.handleClick("use 09", -1, -1, "_btn_target_o0.1").message).eq(expected);
             expect(g.handleClick("use 09", -1, -1, "_btn_target_o0").message).eq(expected);
+        });
+
+        it("crosses out each target its power could do nothing legal to", () => {
+            const live = (move: string, opts: Parameters<typeof testGame>[0]): string[] => {
+                const g = testGame(opts);
+                g.move(move, { partial: true });
+                const rep = g.render().at(-1) as unknown as { areas: { type: string; buttons?: { value?: string }[] }[] };
+                return rep.areas.find(area => area.type === "buttonBar")!.buttons!.map(b => b.value ?? "").filter(value => value.startsWith("target_")).map(value => value.slice("target_".length));
+            };
+            const at = (uid: string, own: TestPiece[], facing: TestPiece[], extra: Partial<Parameters<typeof testGame>[0]> = {}): Parameters<typeof testGame>[0] => ({
+                board: [{ x: 0, y: 0, uid, pieces: own }, { x: 1, y: 0, uid: "2R", pieces: facing }],
+                hands: [["KR", "3S", "4S", "5S"], filler], ...extra,
+            });
+            // Grow: neither a 3-pip piece, nor one whose owner has none of the next size left, nor a territory with an enemy on it.
+            expect(live("use AD", at("AD", [[1, 3, "E"]], [[2, 1, "N"], [2, 2, "N"]], { stashes: { 1: [5, 5, 4], 2: [4, 4, 0] } }))).to.deep.equal(["n0.1"]);
+            expect(live("use AD", at("AD", [[1, 1, "E"]], []))).to.include("n0");
+            // Create: nothing into a full territory, unless the card ignores the limit; no enemy piece without one in the stash.
+            const full: TestPiece[] = [[2, 1, "N"], [2, 2, "N"], [2, 3, "N"]];
+            expect(live("use AC", at("AC", [[1, 1, "E"]], full))).to.be.empty;
+            expect(live("use 03/skip", at("03", [[1, 1, "E"]], full))).to.deep.equal(["own", "n0.1", "n0.2", "n0.3"]);
+            expect(live("use AC", at("AC", [[1, 1, "E"]], [[2, 2, "N"]], { stashes: { 1: [4, 5, 5], 2: [0, 4, 5] } }))).to.deep.equal(["own"]);
+            // Attack: not a territory with an enemy on it.
+            expect(live("use AS", at("AS", [[1, 1, "E"]], [[2, 1, "N"]]))).to.have.members(["n0.1", "m0.1"]);
+            expect(live("use AS", at("AS", [[1, 1, "E"]], []))).to.include("n0");
+            // Rods: not a piece with only full territories in reach.
+            expect(live("use AR", at("AR", [[1, 1, "E"]], full))).to.not.include("m0.1");
+            // Hermit: only a territory, with no enemy on it.
+            expect(live("use 09", at("09", [[1, 1, "E"]], [[2, 1, "N"]]))).to.not.include("n0");
+            expect(live("use 09", at("09", [[1, 1, "W"]], []))).to.deep.equal(["m0.1"]);
+            expect(live("use 09", at("09", [[1, 1, "E"]], []))).to.include("n0");
+            // A minion on a wasteland can face the void, where nothing can be created.
+            expect(live("play AC", {
+                board: [{ x: 0, y: 0, uid: "2R" }, { x: 1, y: 0, pieces: [[1, 1, "E"]] }], hands: [["AC", "3S"], filler],
+            })).to.be.empty;
+        });
+
+        it("offers the turn after a move before saying what the card's next power lacks", () => {
+            addResource("en");
+            const message = (key: string, params = {}): string => i18next.t(`apgames:validation.gnostica.${key}`, params);
+            const turn = `${message("MAY_ORIENT")} ${message("REST_SKIPPED")}`;
+            for (const uid of ["12", "06"]) {
+                const g = testGame({
+                    board: [{ x: 0, y: 0, uid, pieces: [[1, 1, "E"]] }, { x: 1, y: 0, uid: "2R", pieces: [] }, { x: 1, y: 1, uid: "3R", pieces: [[2, 1, "N"]] }],
+                    hands: [["KR", "3S"], filler],
+                });
+                const moved = `use ${uid}/with m0.1 move m0.1 1`;
+                expect(g.validateMove(moved)).to.deep.include({ valid: true, complete: 0, message: turn });
+                // A click that turns nothing leaves the warning up.
+                expect(g.handleClick(moved, 0, 0)).to.deep.include({ move: moved, message: turn });
+                // Facing the enemy or not, the message then answers for the facing chosen.
+                expect(g.validateMove(`${moved} orient E`).message).eq(uid === "12" ? message("TRADEHANDS_SKIPPED_NO_TARGET", { card: "The Hanged Man" }) : message("MAY_CONTINUE"));
+                expect(["N", "S"].map(dir => g.validateMove(`${moved} orient ${dir}`).message)).to.include(message("MAY_CONTINUE"));
+            }
         });
 
         it("Swords lists the acting player's own pieces after the enemy ones", () => {
@@ -6250,7 +6312,7 @@ describe("Gnostica: a new or changed minion's facing stays open to a click until
             const { minX, minY } = shown.renderWindow();
             const stray = g.handleClick(seeded, 0 - minY, -2 - minX);
             expect(stray.move).eq(seeded);
-            expect(stray.message).eq(i18next.t("apgames:validation.gnostica.MAY_ORIENT"));
+            expect(stray.message).eq(`${i18next.t("apgames:validation.gnostica.MAY_ORIENT")} ${i18next.t("apgames:validation.gnostica.REST_SKIPPED")}`);
         });
 
         it("keeps the bare with through a click that changes nothing, a refused target, and a declaration", () => {

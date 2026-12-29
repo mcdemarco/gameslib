@@ -41,6 +41,7 @@ export const gameApgamesEn = {
         CLICK_FACING: "Click the piece's cell to face it up, or a cell next to it to face that way.",
         CLICK_HAND: "Click a card in your hand.",
         CLICK_HAND_OR_DESTROY: "Click a card in your hand, or click Destroy Territory if available.",
+        CLICK_HAND_OR_DRAW: "Click a card in your hand, or click Draw a card.",
         DESTINATION_HAS_ENEMY: "This move is not permitted when there are enemies in the target wasteland.",
         DESTROYED_NEEDS_NO_CARD: "No replacement card is needed when destroying a territory.",
         DISCARD_AND_DRAW: "Click hand cards to discard, if any, then choose how many to draw.",
@@ -48,9 +49,8 @@ export const gameApgamesEn = {
         HERMIT_NEEDS_EMPTY: "The Hermit (VIIII) cannot move a piece to an occupied card.",
         HIEROPHANT_MUST_TARGET_ENEMY: "The Hierophant (V) must target an enemy piece.",
         HIEROPHANT_SKIPPED_NO_TARGET: "There is no enemy piece for {{card}} to replace, so that part of its power will be skipped when you submit.",
-        INITIAL_INSTRUCTIONS_BID: "Click a card in your hand to bid it for the turn order.",
-        INITIAL_INSTRUCTIONS_REDRAW_one: "Click a card in the bidding pool to draw it.",
-        INITIAL_INSTRUCTIONS_REDRAW_other: "Click {{count}} cards in the bidding pool to draw them.",
+        INITIAL_INSTRUCTIONS_BID: "Click a card in your hand to bid.",
+        INITIAL_INSTRUCTIONS_REDRAW: "Click cards in the bidding pool to refill your hand to six cards.",
         INITIAL_INSTRUCTIONS_PLACE: "Place one 1-pip pyramid onto the board on any unoccupied territory or wasteland space.",
         INVALID_MOVE: "The move was malformed. {{reason}}",
         KO: "In the ko variant, you may not repeat the game state from the end of your previous turn.",
@@ -64,6 +64,7 @@ export const gameApgamesEn = {
         MAY_CONTINUE: "Looks like a valid move. You may submit now, or keep going.",
         MAY_ORIENT: "Looks like a valid move. You may also click the piece's cell, or a cell next to it, to change the way it faces, or click Skip Reorient if it's offered.",
         LOST_IN_VOID: "If you submit now, the piece in the void will be destroyed.",
+        REST_SKIPPED: "If you submit now, the rest of the card's power will be skipped.",
         NO_VICTIM_THERE: "There is no such enemy piece in that cell.",
         PAIRED_STEP_REQUIRED: "This move is only legal as the first half of the card's shortcut - add the card's second step, acting on the same piece.",
         SAME_TARGET_REQUIRED: "The card's shortcut only works if its second step acts on the same piece the first step just produced.",
@@ -104,7 +105,7 @@ export const gameApgamesEn = {
         TRADEHANDS_MUST_TARGET_ENEMY: "You must target an enemy piece in order to trade hands.",
         TRADEHANDS_SKIPPED_NO_TARGET: "There is no one for {{card}} to trade hands with, so that part of its power will be skipped when you submit.",
         UNKNOWN_CARD: "The requested territory was not found.",
-        WORLD_SELF_REFERENCE: "You cannot use World (XXI) on World itself.  Please chooose a different major arcana card.",
+        WORLD_SELF_REFERENCE: "You cannot use World (XXI) on World itself.  Please choose a different major arcana card.",
         WRONG_PHASE: "\"{{move}}\" is not a legal move right now.",
     },
     variants: {
@@ -535,6 +536,8 @@ interface IPreview {
     pending: IPendingStep | undefined;
     // The card whose powers the key shows.
     keyCard: string | undefined;
+    // The hand cards to mark: the card bid, or the ones a redraw has picked from the pool.
+    pickedCards: string[];
 }
 
 // A lossless-for-display abbreviation of a raw uid list - individual major uids, plus per-suit/per-(spot|royal) minor COUNTs (minors aren't shown individually).
@@ -960,7 +963,7 @@ export class GnosticaGame extends GameBaseSequenced {
                 return result;
             }
             if (this.phase === "redraw") {
-                result.message = i18next.t("apgames:validation.gnostica.INITIAL_INSTRUCTIONS_REDRAW", { count: 6 - this.hands[this.currplayer - 1].length });
+                result.message = i18next.t("apgames:validation.gnostica.INITIAL_INSTRUCTIONS_REDRAW");
                 return result;
             }
             // The real client calls validateMove("") right after every commit to populate the status line; "click a button" fits every state but a fresh placement.
@@ -2243,8 +2246,10 @@ export class GnosticaGame extends GameBaseSequenced {
         const seed = this.resumeMove(parsed) ?? parsed;
         const pending = this.parsePendingStep(seed);
         const actions = this.actionChoices(parsed);
+        const step = parsed.steps[0];
         return {
             keyCard: this.keyCard(seed),
+            pickedCards: parsed.head === "bid" ? [this.hands[this.currplayer - 1][step.amount! - 1]] : parsed.head === "redraw" ? step.cardList ?? [] : [],
             head: parsed.head,
             bar: this.barChoices(parsed, pending, actions).buttons,
             rings: new Map(),
@@ -2593,7 +2598,7 @@ export class GnosticaGame extends GameBaseSequenced {
     // `ownLast` moves the acting player's own pieces after everyone else's (Swords: destroying your own minion is the least likely pick).
     private pieceCandidateOptions(
         pending: IPendingStep, verb: TargetVerb,
-        opts: { disabled?: boolean; includeSelf?: boolean; filter?: (piece: Piece) => boolean; ownLast?: boolean; selfVerb?: TargetVerb } = {},
+        opts: { disabled?: (ref: string) => boolean; includeSelf?: boolean; filter?: (piece: Piece) => boolean; ownLast?: boolean; selfVerb?: TargetVerb } = {},
     ): ChoiceOption[] {
         const { disabled, includeSelf = true, filter, ownLast = false, selfVerb = verb } = opts;
         const faceCell = this.minorTargetCell(pending.minion);
@@ -2608,7 +2613,7 @@ export class GnosticaGame extends GameBaseSequenced {
             }
             seen.add(ref);
             const piece = this.getPiece(candidate);
-            const option = { value: ref, label: this.ownerButtonLabel(selfAction ? selfVerb : verb, piece.owner), glyph: GnosticaGame.pieceButtonGlyph(piece), disabled };
+            const option = { value: ref, label: this.ownerButtonLabel(selfAction ? selfVerb : verb, piece.owner), glyph: GnosticaGame.pieceButtonGlyph(piece), disabled: disabled?.(ref) };
             (ownLast && piece.owner === this.currplayer ? own : options).push(option);
         };
         // Self is always a candidate unless explicitly excluded (tradeHands/hierophantReplace, which require an enemy) - uniquified against the facing cell's own pieces below.
@@ -2665,14 +2670,15 @@ export class GnosticaGame extends GameBaseSequenced {
             const enemyEntries: ChoiceOption[] = [];
             cellPieces.forEach(p => {
                 if (p.owner !== this.currplayer) {
-                    enemyEntries.push({ value: this.pieceRefStr({ cell: faceCell, piece: p }), label: this.ownerButtonLabel("createEnemy", p.owner), glyph: GnosticaGame.pieceButtonGlyph(p), disabled: unavailable.has("enemy") });
+                    const ref = this.pieceRefStr({ cell: faceCell, piece: p });
+                    enemyEntries.push({ value: ref, label: this.ownerButtonLabel("createEnemy", p.owner), glyph: GnosticaGame.pieceButtonGlyph(p), disabled: !this.canTargetPiece(pending, suitUid, ref) });
                 }
             });
             if (enemyEntries.length > 0) {
                 options.push(...enemyEntries);
             } else {
                 // No enemy piece to reference right now - still show the option, struck through, matching "own"/"new"'s own always-present buttons.
-                options.push({ value: "enemy", label: this.neutralAreaLabel("apgames:buttons.gnostica.create_enemy"), disabled: unavailable.has("enemy") });
+                options.push({ value: "enemy", label: this.neutralAreaLabel("apgames:buttons.gnostica.create_enemy"), disabled: true });
             }
             options.push({ value: "new", label: this.neutralAreaLabel("apgames:buttons.gnostica.create_territory"), disabled: unavailable.has("new") });
             return options;
@@ -2683,15 +2689,30 @@ export class GnosticaGame extends GameBaseSequenced {
         const tile = suitUid === "R" ? "apgames:buttons.gnostica.push_territory" : suitUid === "D" ? "apgames:buttons.gnostica.grow_territory" : "apgames:buttons.gnostica.attack_territory";
         return [
             { value: faceCell, label: this.neutralAreaLabel(tile), disabled: unavailable.has("tile") },
-            ...this.pieceCandidateOptions(pending, verb, { disabled: unavailable.has("piece"), ownLast: suitUid === "S", selfVerb }),
+            ...this.pieceCandidateOptions(pending, verb, { disabled: ref => !this.canTargetPiece(pending, suitUid, ref), ownLast: suitUid === "S", selfVerb }),
         ];
+    }
+
+    // Whether a suit power could do anything legal to the named piece.
+    private canTargetPiece(pending: IPendingStep, suitUid: MinorSuitUid, ref: string): boolean {
+        const { minion, opts, istep } = pending;
+        switch (suitUid) {
+            case "C":
+                return !("key" in this.validateCups(minion, "enemy", { action: "create", atCell: this.minorTargetCell(minion), targetPiece: ref }, opts));
+            case "R":
+                return this.rodPieceDistances(pending, ref).length > 0;
+            case "D":
+                return !("key" in this.validateDiscs(minion, "piece", { action: "grow", targetPiece: ref }, opts));
+            case "S":
+                return this.swordsPipsOptions({ ...pending, istep: { ...istep, targetPiece: ref } }).some(option => option.disabled !== true);
+        }
     }
 
     // Hermit's own twin of suitTargetCandidates - same tile-plus-self-plus-every-co-located-piece enumeration.
     private hermitTargetCandidates(pending: IPendingStep): ChoiceOption[] {
         const faceCell = this.minorTargetCell(pending.minion);
         return [
-            { value: faceCell, label: this.neutralAreaLabel("apgames:buttons.gnostica.teleport_territory") },
+            { value: faceCell, label: this.neutralAreaLabel("apgames:buttons.gnostica.teleport_territory"), disabled: this.board.classify(faceCell) !== "territory" || this.hasEnemyPieces(faceCell, this.currplayer) },
             ...this.pieceCandidateOptions(pending, "teleport"),
         ];
     }
@@ -2942,6 +2963,8 @@ export class GnosticaGame extends GameBaseSequenced {
         const minion = pending.minion.piece;
         const faceCell = this.minorTargetCell(pending.minion);
         const targetT = this.board.get(faceCell);
+        // No power touches a territory, or founds one, where an enemy stands.
+        const contested = this.hasEnemyPieces(faceCell, this.currplayer);
         const hand = this.hands[this.currplayer - 1];
         const pile = pending.opts.replacementSource === "discard" ? [...hand, ...this.discardPile] : hand;
         const current = targetT?.pointValue() ?? 0;
@@ -2952,12 +2975,11 @@ export class GnosticaGame extends GameBaseSequenced {
         const isUnavailable = (mode: MinorMode): boolean => {
             switch (`${suitUid}.${mode}`) {
                 case "C.own":
-                    return !(targetT === undefined || targetT.canAdd(pending.opts.ignoreCapacity === true))
-                        || !(pending.opts.skipStashCheck === true || this.hasStashAvailable(this.currplayer, 1));
+                    return "key" in this.validateCups(pending.minion, "own", { action: "create", atCell: faceCell }, pending.opts);
                 case "C.enemy":
-                    return !(targetT?.pieces ?? []).some(p => p.owner !== this.currplayer);
+                    return !contested;
                 case "C.new":
-                    return this.board.classify(faceCell) !== "wasteland"
+                    return contested || this.board.classify(faceCell) !== "wasteland"
                         || !(pending.opts.allowRandomDraw === true || handHasCardOfValue(hand, 1) || (pending.opts.allowRoyalty === true && handHasCardOfValue(hand, 2)));
                 case "R.piece":
                     return this.rodNeedsFacing("R", minion);
@@ -2965,11 +2987,11 @@ export class GnosticaGame extends GameBaseSequenced {
                     return this.rodNeedsFacing("R", minion) || this.rodPushDistances(pending.minion).length === 0;
                 case "D.tile": {
                     const maxDelta = pending.opts.skipLadder === true ? 2 : 1;
-                    return current === 0 || ![...Array(maxDelta)].some((_, i) => handHasCardOfValue(pile, current + i + 1));
+                    return contested || current === 0 || ![...Array(maxDelta)].some((_, i) => handHasCardOfValue(pile, current + i + 1));
                 }
                 case "S.tile": {
                     const maxPips = minion.size * (pending.opts.bothSwords === true ? 2 : 1);
-                    return current === 0 || ![...Array(maxPips)].some((_, i) => current - (i + 1) >= 0 && (current - (i + 1) === 0 || handHasCardOfValue(pile, current - (i + 1))));
+                    return contested || current === 0 || ![...Array(maxPips)].some((_, i) => current - (i + 1) >= 0 && (current - (i + 1) === 0 || handHasCardOfValue(pile, current - (i + 1))));
                 }
                 default:
                     return false;
@@ -3323,6 +3345,7 @@ export class GnosticaGame extends GameBaseSequenced {
                 this.addHandCardMoves(choices, uid => this.supplyStepCardUid(pending, uid));
                 // Wheel of Fortune's new territory can come from the deck.
                 if (suitUid === "C" && pending.opts.allowRandomDraw === true) {
+                    choices.prompt = "apgames:validation.gnostica.CLICK_HAND_OR_DRAW";
                     choices.buttons.push({ label: this.neutralAreaLabel("apgames:buttons.gnostica.draw_card"), value: "drawn" });
                     choices.moves.set("_btn_drawn", this.assembleStepMove(pending, { ...istep, withPiece: this.pieceRefStr(pending.minion, pending.minions), drawn: true }));
                 }
@@ -3605,7 +3628,7 @@ export class GnosticaGame extends GameBaseSequenced {
         }
         // While the finished power's piece can still be turned, the board turns it, and the buttons go on to the next power.
         if (pending?.next !== undefined) {
-            return { move, valid: true, complete: 0, message: i18next.t("apgames:validation.gnostica.MAY_ORIENT") };
+            return this.noop(parsed);
         }
         // A click that picks no minion says what picks one.
         if (pending?.minionAmbiguous === true) {
@@ -3644,6 +3667,8 @@ export class GnosticaGame extends GameBaseSequenced {
             let picks = head?.toLowerCase() === "redraw" ? [...(steps[0]?.cardList ?? [])] : [];
             if (picks.includes(cardUid)) {
                 picks = picks.filter(u => u !== cardUid);
+            } else if (this.hands[this.currplayer - 1].length + picks.length >= 6) {
+                return this.noop(parsed);
             } else {
                 picks.push(cardUid);
             }
@@ -3787,13 +3812,16 @@ export class GnosticaGame extends GameBaseSequenced {
         const uids = parsed.steps[0]?.cardList ?? [];
         const hand = this.hands[this.currplayer - 1];
         const needed = 6 - hand.length;
-        if (uids.length !== needed) {
+        if (uids.length > needed) {
             return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.REDRAW_COUNT_MISMATCH", { requested: uids.length, needed }) };
         }
         for (const uid of uids) {
             if (!this.biddingPool!.includes(uid)) {
                 return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.REDRAW_UID_NOT_IN_POOL", { uid }) };
             }
+        }
+        if (uids.length < needed) {
+            return { valid: true, complete: -1, message: i18next.t("apgames:validation.gnostica.INITIAL_INSTRUCTIONS_REDRAW") };
         }
         return { valid: true, complete: 1, message: i18next.t("apgames:validation._general.VALID_MOVE") };
     }
@@ -4631,14 +4659,13 @@ export class GnosticaGame extends GameBaseSequenced {
             } else {
                 if (i >= steps.length) {
                     record.stop = { cardUid: top.cardUid, def: cardDef, step, stepIndex, minions: top.minions, istep: undefined, priorSteps: steps.slice(0, i), game: clone ?? this };
-                    // Nothing more given - a step past the card's own first stays optional and is silently skipped, UNLESS provably impossible right now (no legal target at all).
-                    if (this.specialStepHasNoLegalTarget(clone ?? this, step, top.minions)) {
+                    // Nothing more given - a step past the card's own first stays optional, UNLESS provably impossible (no legal target at all), which an open facing could still change.
+                    if (!last.soft && this.specialStepHasNoLegalTarget(clone ?? this, step, top.minions)) {
                         const cardName = cardByUid(top.cardUid).name;
                         const key = (step as { special: SpecialPower }).special === "tradeHands"
                             ? "apgames:validation.gnostica.TRADEHANDS_SKIPPED_NO_TARGET"
                             : "apgames:validation.gnostica.HIEROPHANT_SKIPPED_NO_TARGET";
-                        // This step being doomed says nothing about whether an EARLIER step's own outcome is still soft - respected here, not overridden by the generic complete:1 fallback.
-                        return { valid: true, complete: last.soft ? 0 : 1, message: i18next.t(key, { card: cardName }) };
+                        return { valid: true, complete: 1, message: i18next.t(key, { card: cardName }) };
                     }
                     // An entry's OWN first step (nextStepIndex 0) arriving with nothing supplied is reachable ONLY via World's push (Fool's own push always forcePauses) - #49 forbids a no-op completion here.
                     if (borrowed && top.nextStepIndex === 0) {
@@ -4654,7 +4681,8 @@ export class GnosticaGame extends GameBaseSequenced {
                     }
                     // Entry not exhausted: a further step is still optional, so complete:0, though an open facing comes first.
                     const message = i18next.t(last.soft ? "apgames:validation.gnostica.MAY_ORIENT" : "apgames:validation.gnostica.MAY_CONTINUE");
-                    return { valid: true, complete: 0, message: last.inVoid ? `${message} ${i18next.t("apgames:validation.gnostica.LOST_IN_VOID")}` : message };
+                    const warning = last.inVoid ? "apgames:validation.gnostica.LOST_IN_VOID" : last.soft ? "apgames:validation.gnostica.REST_SKIPPED" : undefined;
+                    return { valid: true, complete: 0, message: warning === undefined ? message : `${message} ${i18next.t(warning)}` };
                 }
                 if ("special" in step && step.special === "magicianChoice") {
                     borrowedForStep = asSuit;
@@ -5676,11 +5704,14 @@ export class GnosticaGame extends GameBaseSequenced {
         return card === undefined ? 100 : allCards().indexOf(card);
     }
 
-    // Cards drawn at the end of their last turn, for highlighting by render() - only non-empty for the CURRENT player, and only until they've started building THIS turn's move.
-    private newHandCardUids(player: playerid): string[] {
+    // Cards for render() to highlight in the CURRENT player's hand: the ones drawn at the end of their last turn, until they start building THIS turn's move, then any that move picks.
+    private highlightedHandUids(player: playerid): string[] {
         const drawn = this.cardsDrawn[player - 1] || 0;
-        if (player !== this.currplayer || this.preview?.head !== undefined || drawn === 0) {
+        if (player !== this.currplayer) {
             return [];
+        }
+        if (this.preview?.head !== undefined || drawn === 0) {
+            return this.preview?.pickedCards ?? [];
         }
         return this.hands[player - 1].slice(-drawn);
     }
@@ -5836,7 +5867,7 @@ export class GnosticaGame extends GameBaseSequenced {
                     }
                     //Hand sorting is now done in the render only.
                     hand.sort((a, b) => GnosticaGame.handSortKey(a) - GnosticaGame.handSortKey(b));
-                    const newUids = this.newHandCardUids(p as playerid);
+                    const highlighted = this.highlightedHandUids(p as playerid);
                     const handKeys: (string | PiecesAreaLabeledPiece)[] = [];
                     for (const uid of hand) {
                         const card = allCards().find(c => c.uid === uid);
@@ -5844,8 +5875,8 @@ export class GnosticaGame extends GameBaseSequenced {
                             handKeys.push(GnosticaGame.cardKey(UNREVEALED_UID));
                             continue;
                         }
-                        // A card just added to hand gets its face tinted so it's easy to spot regardless of sort order.
-                        const isNew = newUids.includes(uid);
+                        // A card just added to hand, or picked from it to bid, gets its face tinted so it's easy to spot regardless of sort order.
+                        const isNew = highlighted.includes(uid);
                         const key = GnosticaGame.cardKey(uid);
                         GnosticaGame.setCardFace(legend, faces, key, `full|${isNew}`, () => this.buildCardFace(displays, card, false, 0, isNew ? { background: MUTED_FILL } : {}));
                         handKeys.push(card.major && displays.includes("card-names") ? { piece: key, text: GnosticaGame.cardCaption(card) } : key);

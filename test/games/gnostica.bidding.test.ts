@@ -23,12 +23,12 @@ describe("Gnostica: bidding variant, stage 1 (opening bid)", () => {
         expect(() => g.move("discard")).to.throw();
     });
 
-    it("prompts for a bid, then for as many pool cards as the player has bid, then for a first placement", () => {
+    it("prompts for a bid, then for pool cards, then for a first placement", () => {
         addResource("en");
         const g = new GnosticaGame(2, ["bidding"]);
         g.hands[0] = ["5C", "KS", "AC", "2C", "3C", "4C"];
         g.hands[1] = ["5R", "QS", "AR", "2R", "3R", "4R"];
-        const prompt = (key: string, count?: number): string => i18next.t(`apgames:validation.gnostica.INITIAL_INSTRUCTIONS_${key}`, { count });
+        const prompt = (key: string): string => i18next.t(`apgames:validation.gnostica.INITIAL_INSTRUCTIONS_${key}`);
         expect(g.validateMove("").message).eq(prompt("BID"));
         g.move("bid 1");
         g.move("bid 1"); // a tie, so both bid again
@@ -36,7 +36,7 @@ describe("Gnostica: bidding variant, stage 1 (opening bid)", () => {
         g.move("bid 1");
         g.move("bid 1");
         expect(g.phase).eq("redraw");
-        expect(g.validateMove("").message).eq(prompt("REDRAW", 2)).and.to.include("2 cards");
+        expect(g.validateMove("").message).eq(prompt("REDRAW"));
         g.move(`redraw ${g.biddingPool!.slice(0, 2).join(" ")}`);
         g.move(`redraw ${g.biddingPool!.join(" ")}`);
         expect(g.validateMove("").message).eq(prompt("PLACE"));
@@ -485,6 +485,54 @@ describe("Gnostica: bidding variant, stage 3 (click support)", () => {
         const click3 = g.handleClick("", -1, -1, `c${uidB}`);
         expect(click3.move).eq(`redraw ${uidB}`);
         expect(click3.complete).eq(1);
+    });
+
+    // A tied first round, so everyone owes two cards; player 2 lost the second round and redraws first.
+    const setupDoubleRedraw = (): GnosticaGame => {
+        const g = new GnosticaGame(2, ["bidding"]);
+        g.hands[0] = ["5C", "KS", "AC", "2C", "3C", "4C"];
+        g.hands[1] = ["5R", "QS", "AR", "2R", "3R", "4R"];
+        for (let i = 0; i < 4; i++) {
+            g.move("bid 1");
+        }
+        return g;
+    };
+
+    it("a redraw owing two cards keeps prompting after the first, and ignores a third", () => {
+        addResource("en");
+        const g = setupDoubleRedraw();
+        const first = g.handleClick("", -1, -1, "c5C");
+        expect(first).to.deep.include({ move: "redraw 5C", valid: true, complete: -1, canrender: true });
+        expect(first.message).eq(i18next.t("apgames:validation.gnostica.INITIAL_INSTRUCTIONS_REDRAW"));
+        expect(() => g.clone().move(first.move)).to.throw(); // not yet submittable
+        const second = g.handleClick(first.move, -1, -1, "cKS");
+        expect(second).to.deep.include({ move: "redraw 5C KS", valid: true, complete: 1 });
+        const third = g.handleClick(second.move, -1, -1, "c5R");
+        expect(third).to.deep.include({ move: "redraw 5C KS", valid: true, complete: 1 });
+        expect(g.handleClick(third.move, -1, -1, "c5C").move).eq("redraw KS"); // a picked card can still be put back
+    });
+
+    it("marks the card bid and the cards picked in a redraw, and no others", () => {
+        const faces = (g: GnosticaGame, move?: string): Record<string, string> => {
+            const shown = new GnosticaGame(g.serialize());
+            if (move !== undefined) {
+                shown.move(move, { partial: true });
+            }
+            const legend = (shown.render().at(-1) as APRenderRep).legend!;
+            return Object.fromEntries(Object.entries(legend).map(([key, glyph]) => [key, JSON.stringify(glyph)]));
+        };
+        const changed = (g: GnosticaGame, move: string): string[] => {
+            const before = faces(g);
+            return Object.entries(faces(g, move)).filter(([key, face]) => /^c/.test(key) && before[key] !== face).map(([key]) => key).sort();
+        };
+        const bidding = new GnosticaGame(2, ["bidding"]);
+        bidding.hands[0] = ["KS", "AC", "2C", "3C", "4C", "5C"];
+        bidding.hands[1] = ["QS", "AR", "2R", "3R", "4R", "5R"];
+        bidding.move("bid 1");
+        expect(changed(bidding, "bid 2")).to.deep.equal(["cAR"]);
+        const redraw = setupDoubleRedraw();
+        expect(changed(redraw, "redraw 5C")).to.deep.equal(["c5C"]);
+        expect(changed(redraw, "redraw 5C KS")).to.deep.equal(["c5C", "cKS"]);
     });
 
     it("clicking a uid not currently in the pool during redraw is rejected", () => {
