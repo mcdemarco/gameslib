@@ -574,6 +574,8 @@ interface IStepChoices {
     prompt?: string;
     // The Hermit's destination can be any cell at all.
     anyCell?: (cell: string) => string | IClickResult | undefined;
+    // The one facing cell in `moves` that wouldn't turn the piece, where turning it is the whole step: still refused with a reason, but not highlighted.
+    noTurn?: string;
 }
 
 // Where validatePowerSteps stopped (the step still to be built), and the last step the move completed.
@@ -3105,10 +3107,14 @@ export class GnosticaGame extends GameBaseSequenced {
     }
 
     // A click on the cell itself faces the piece up; a click on a neighbour faces it that way.
-    private addFacingMoves(choices: IStepChoices, center: string, moveFor: (dir: Orientation) => string | IClickResult): void {
-        choices.moves.set(`cell:${center}`, moveFor("U"));
-        for (const dir of cardinalOrientations) {
-            choices.moves.set(`cell:${this.cellBeyond(center, dir, 1)}`, moveFor(dir));
+    // `mustTurn` is the piece, where keeping its facing isn't a legal choice.
+    private addFacingMoves(choices: IStepChoices, center: string, moveFor: (dir: Orientation) => string | IClickResult, mustTurn?: Piece): void {
+        for (const dir of ["U", ...cardinalOrientations] as Orientation[]) {
+            const key = `cell:${dir === "U" ? center : this.cellBeyond(center, dir, 1)}`;
+            choices.moves.set(key, moveFor(dir));
+            if (dir === mustTurn?.orientation) {
+                choices.noTurn = key;
+            }
         }
     }
 
@@ -3157,7 +3163,8 @@ export class GnosticaGame extends GameBaseSequenced {
                 // Once a piece is picked, what's left is its facing; once that's chosen, nothing is.
                 choices.prompt = !prevRef?.includes(".") ? "apgames:validation.gnostica.CLICK_CELL" : step0?.direction === undefined ? "apgames:validation.gnostica.CLICK_FACING" : undefined;
                 if (prevRef?.includes(".") && step0?.direction === undefined) {
-                    this.addFacingMoves(choices, prevRef.split(".")[0], dir => `orient ${prevRef} ${dir}${last}`);
+                    const picked = this.resolvePieceRef(prevRef);
+                    this.addFacingMoves(choices, prevRef.split(".")[0], dir => `orient ${prevRef} ${dir}${last}`, picked.kind === "ok" ? picked.ref.piece : undefined);
                 } else if (prevRef !== undefined && step0?.direction === undefined) {
                     // A bare cell holds several of the player's pieces, one still to be picked; two identical pieces share a ref, so get one button.
                     const { ambiguous, candidates } = this.resolveStepMinion(undefined, this.piecesOwnedAt(prevRef));
@@ -3237,7 +3244,7 @@ export class GnosticaGame extends GameBaseSequenced {
                     if (istep.direction !== undefined) {
                         break;
                     }
-                    this.addFacingMoves(choices, pending.minion.cell, dir => this.stepMove(pending, { targetPiece: this.pieceRefStr(pending.minion, pending.minions), direction: dir }));
+                    this.addFacingMoves(choices, pending.minion.cell, dir => this.stepMove(pending, { targetPiece: this.pieceRefStr(pending.minion, pending.minions), direction: dir }), minionPiece);
                     break;
                 case "tradeHands":
                 case "orientAny":
@@ -3254,7 +3261,7 @@ export class GnosticaGame extends GameBaseSequenced {
                         const target = this.resolvePieceRef(istep.targetPiece);
                         choices.prompt = "apgames:validation.gnostica.CLICK_FACING";
                         if (target.kind === "ok") {
-                            this.addFacingMoves(choices, target.ref.cell, dir => this.stepMove(pending, { targetPiece: istep.targetPiece!, direction: dir }));
+                            this.addFacingMoves(choices, target.ref.cell, dir => this.stepMove(pending, { targetPiece: istep.targetPiece!, direction: dir }), pending.special === "orientAny" ? target.ref.piece : undefined);
                         }
                     }
                     break;
@@ -3492,6 +3499,9 @@ export class GnosticaGame extends GameBaseSequenced {
             // Discard-pile clicks drive judgementDraw only; a minor-arcana bucket has no individual identity, so clicking one draws a uniformly-random not-yet-selected uid from it.
             if (/^[A-Z]_(spot|royal)_/.test(piece)) {
                 return this.clickDiscardPile(parsed, piece);
+            }
+            if (piece.startsWith("deck_")) {
+                return this.noop(parsed);
             }
             // A card is in one place at a time, so a card key is a hand card unless it is in the discard pile; board cards are never clicked through the legend.
             const cardUid = GnosticaGame.cardKeyUid(piece);
@@ -5928,7 +5938,7 @@ export class GnosticaGame extends GameBaseSequenced {
                 // The literal drawPile array isn't used for the draw-pile summary - "what's left to draw" is computed by elimination: every card in the full deck not visible somewhere else.
                 const drawArea = this.buildAreaFromSummary(
                     displays,
-                    this.summarizeDiscardPile(this.unseenCardUids()), legend, faces, this.neutralAreaLabel("apgames:validation.gnostica.LABEL_DECK")
+                    this.summarizeDiscardPile(this.unseenCardUids()), legend, faces, this.neutralAreaLabel("apgames:validation.gnostica.LABEL_DECK"), [], "deck_"
                 );
                 if (drawArea !== undefined) {
                     areas.push(drawArea);
@@ -6094,9 +6104,10 @@ export class GnosticaGame extends GameBaseSequenced {
     }
 
     // Summary code because draw/discard piles can be large. Minors summarize as one token per (suit, spot-or-royalty) bucket with a count; majors are shown individually. `newUids` are shaded as just added.
+    // `prefix` keeps the deck's buckets from being clicked as the discard pile's.
     private buildAreaFromSummary(
         displays: string[], summary: DiscardSummary, legend: { [k: string]: Glyph | [Glyph, ...Glyph[]] }, faces: Map<string, string>, label: StructuredRenderLabel,
-        newUids: string[] = [],
+        newUids: string[] = [], prefix = "",
     ): AreaPieces | undefined {
         const newBuckets = new Set<string>();
         for (const uid of newUids) {
@@ -6116,7 +6127,7 @@ export class GnosticaGame extends GameBaseSequenced {
                 // A representative rank uses the usual card layout; only the background and the rank-corner text (a count, not a real rank) are overridden.
                 const representativeRank = ranks.find(r => r.court === (category === "royal"))!;
                 const representative = new Card({ name: `${representativeRank.name} of ${suit.name}`, rank: representativeRank, suit, major: false });
-                const key = `${bucket}_${count}${newBuckets.has(bucket) ? "_shaded" : ""}`;
+                const key = `${prefix}${bucket}_${count}${newBuckets.has(bucket) ? "_shaded" : ""}`;
                 if (!(key in legend)) {
                     legend[key] = this.buildCardFace(displays, representative, false, 0, {
                         borderless: true,
@@ -6200,7 +6211,7 @@ export class GnosticaGame extends GameBaseSequenced {
     // The cells ("x,y") where a click changes the move.
     private static choiceCells(choices: IStepChoices, current: string): string[] {
         return [...choices.moves]
-            .filter(([key, move]) => key.startsWith("cell:") && (typeof move === "string" ? move !== current : move.valid))
+            .filter(([key, move]) => key.startsWith("cell:") && key !== choices.noTurn && (typeof move === "string" ? move !== current : move.valid))
             .map(([key]) => xy(key.slice("cell:".length)).join(","));
     }
 

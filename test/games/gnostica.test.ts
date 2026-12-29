@@ -1602,6 +1602,26 @@ describe("Gnostica: activate/play - major arcana chaining", () => {
         expect(enters("use AC")).to.deep.equal([]);
     });
 
+    it("marks the cells a piece can be turned toward: not the way it faces already, unless keeping that is allowed", () => {
+        const marked = (uid: string, partial: string): string[] => {
+            const g = testGame({
+                board: [{ x: 0, y: 0, uid, pieces: [[1, 2, "E"]] }, { x: 1, y: 0, uid: "2R", pieces: [[2, 1, "N"]] }],
+                hands: [filler, filler],
+            });
+            g.move(partial, { partial: true });
+            const rep = g.render().at(-1) as unknown as { annotations?: { type: string; targets: { row: number; col: number }[] }[] };
+            const { minX, minY } = g.renderWindow();
+            return (rep.annotations ?? []).filter(a => a.type === "enter").flatMap(a => a.targets).map(t => `${t.col + minX},${t.row + minY}`).sort();
+        };
+        const turns = ["-1,0", "0,-1", "0,0", "0,1"]; // west, south, up, north
+        expect(marked("AC", "orient m0.2")).to.deep.equal(turns);
+        expect(marked("04", "use 04")).to.deep.equal(turns); // the Emperor turns the minion first
+        expect(marked("15", "use 15/orient m0.2")).to.deep.equal(turns); // the Devil turns any piece
+        expect(marked("AD", "use AD/with m0.2 grow m0.2")).to.deep.equal([...turns, "1,0"]); // turning is only an extra here
+        // The Hierophant's new piece may keep the facing of the one it replaced.
+        expect(marked("05", "use 05/with m0.2 replace n0.1 N?")).to.deep.equal(["0,0", "1,-1", "1,0", "1,1", "2,0"]);
+    });
+
     it("Rods: an upright minion can't act, so it isn't offered, and a lone facing minion needs no picker", () => {
         const mk = (pieces: TestPiece[]) => testGame({ board: [{ x: 0, y: 0, uid: "AR", pieces }, { x: 1, y: 0, uid: "AD" }], hands: [filler, filler] });
         const bar = (g: GnosticaGame) => (g.render().at(-1) as unknown as { areas: { type: string; buttons?: { label?: string; value?: string }[] }[] }).areas.find(a => a.type === "buttonBar")!.buttons!;
@@ -2213,6 +2233,17 @@ describe("Gnostica: Judgement's draw from the discards", () => {
         expect(judgement(["2R", "3R", "4R", "5D", "6D"], ["AC", "2C"]).validateMove("use 20/with m0.2 draw AC").complete).eq(1); // room for only 1
         expect(judgement(["2R", "3R", "4R", "5D"], ["AC"]).validateMove("use 20/with m0.2 draw AC").complete).eq(1); // nothing else to take
         expect(judgement(["2R", "3R", "4R", "5D"], ["AC", "2C"], 1).validateMove("use 20/with m0.1 draw AC").complete).eq(1); // a 1-pip minion
+    });
+
+    it("takes a card from the discard pile's display, and ignores the deck's", () => {
+        const g = judgement(["2R", "3R", "4R", "5D"], ["AC"]);
+        const move = "use 20/with m0.2 draw";
+        const shown = g.clone();
+        shown.move(move, { partial: true });
+        const { areas } = shown.render().at(-1) as { areas: { label?: { textKey?: string }; pieces?: string[] }[] };
+        const cups = (label: string): string => areas.find(a => a.label?.textKey === `apgames:validation.gnostica.${label}`)!.pieces!.find(key => key.includes("C_spot"))!;
+        expect(g.handleClick(move, -1, -1, cups("LABEL_DISCARDS")).move).eq(`${move} AC`);
+        expect(g.handleClick(move, -1, -1, cups("LABEL_DECK"))).to.deep.include({ move, message: g.validateMove(move).message });
     });
 
     it("answers a discard-pile click that nothing is waiting for with the current status, not the default handler's", () => {
@@ -3087,12 +3118,12 @@ describe("Gnostica: render - draw/discard pile summaries", () => {
         // 10 spot cups exist in total; with AC visible in hand, the other
         // 9 are unaccounted for anywhere and should show as unknown.
         const before = g.render().at(-1) as { legend: Record<string, { text?: string }[]> };
-        const beforeText = before.legend.C_spot_9.find(gl => gl.text !== undefined)!.text;
+        const beforeText = before.legend.deck_C_spot_9.find(gl => gl.text !== undefined)!.text;
         expect(beforeText, "AC is visible, so only the other 9 spot cups are unknown").eq("9x");
 
         g.hands[1] = [""]; // the back end redacts it - now hidden from this viewer
         const after = g.render().at(-1) as { legend: Record<string, { text?: string }[]> };
-        const afterText = after.legend.C_spot_10.find(gl => gl.text !== undefined)!.text;
+        const afterText = after.legend.deck_C_spot_10.find(gl => gl.text !== undefined)!.text;
         expect(afterText, "AC is now hidden too, so all 10 spot cups are unknown").eq("10x");
     });
 });
