@@ -5410,6 +5410,18 @@ describe("Gnostica: High Priestess sequenced obligation (turn-model)", () => {
 });
 
 describe("Gnostica: Fool and World", () => {
+    it("the World cannot be used as a card whose first power has no enemy to target", () => {
+        for (const [uid, key] of [["05", "HIEROPHANT_MUST_TARGET_ENEMY"], ["11", "TRADEHANDS_MUST_TARGET_ENEMY"]]) {
+            const g = testGame({
+                board: [{ x: 0, y: 0, uid: "21", pieces: [[1, 2, "E"]] }, { x: 1, y: 0, uid }, { x: 3, y: 0, uid: "2C", pieces: [[2, 1, "U"]] }],
+                hands: [["2R"], ["4C"]],
+            });
+            const move = `use 21 as ${uid}`;
+            expect(g.validateMove(move)).to.deep.include({ valid: true, complete: -1, message: i18next.t(`apgames:validation.gnostica.${key}`) });
+            expect(() => g.move(move), move).to.throw();
+        }
+    });
+
     const pluckCard = (g: GnosticaGame, uid: string): void => {
         for (const hand of g.hands) {
             const idx = hand.indexOf(uid);
@@ -5681,14 +5693,6 @@ describe("Gnostica: Fool and World", () => {
         expect(g.discardPile).to.include.members(["12", "AS"]);
         expect(g.currplayer).eq(1);
     });
-
-    // Instead of the generic VALID_MOVE fallback, a tail step that
-    // genuinely cannot be completed (no enemy anywhere for tradeHands to
-    // reach) gets an explicit heads-up that it will be skipped - true
-    // whether Hanged Man was activated directly or reached via the Fool's
-    // own reveal, and whether or not the tradeHands step's own card is the
-    // acting player's LAST step (Justice: tradeHands then attack) - see
-    // specialStepHasNoLegalTarget's own docs.
 
     it("Fool -> Fool: playing the Fool discards it first, so an empty draw pile can flip it right back", () => {
         const g = new GnosticaGame(2);

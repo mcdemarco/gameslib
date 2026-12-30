@@ -33,22 +33,21 @@ export const gameApgamesEn = {
         CARD_NOT_ON_BOARD: "That card is not currently on the board.",
         CARD_UID_REQUIRED: "No card was provided when creating a new territory.",
         CELL_FULL: "There are already 3 or more pieces in the destination cell.",
-        CELL_HAS_ENEMY: "This move is not permitted when there are enemies in the territory.",
+        CELL_HAS_ENEMY: "This action is not permitted when there are enemies in the territory.",
         CHOOSE_ACTION: "Click a button to choose your action.",
         CLICK_BUTTON: "Choose one of the buttons.",
         CLICK_CELL: "Click a cell on the board.",
         CLICK_DISCARDS: "Click cards in the discard pile.",
-        CLICK_FACING: "Click the piece's cell to face it up, or a cell next to it to face that way.",
+        CLICK_FACING: "Click the piece's cell to orient it up, or a cell next to it to orient it in that direction.",
         CLICK_HAND: "Click a card in your hand.",
         CLICK_HAND_OR_DESTROY: "Click a card in your hand, or click Destroy Territory if available.",
         CLICK_HAND_OR_DRAW: "Click a card in your hand, or click Draw a card.",
-        DESTINATION_HAS_ENEMY: "This move is not permitted when there are enemies in the target wasteland.",
+        DESTINATION_HAS_ENEMY: "This action is not permitted when there are enemies in the target wasteland.",
         DESTROYED_NEEDS_NO_CARD: "No replacement card is needed when destroying a territory.",
-        DISCARD_AND_DRAW: "Click hand cards to discard, if any, then choose how many to draw.",
+        DISCARD_AND_DRAW: "Click any number of hand cards to discard them, then choose how many to draw.",
         DRAW_PILE_EMPTY: "There are no cards to draw.",
         HERMIT_NEEDS_EMPTY: "The Hermit (VIIII) cannot move a piece to an occupied card.",
         HIEROPHANT_MUST_TARGET_ENEMY: "The Hierophant (V) must target an enemy piece.",
-        HIEROPHANT_SKIPPED_NO_TARGET: "There is no enemy piece for {{card}} to replace, so that part of its power will be skipped when you submit.",
         INITIAL_INSTRUCTIONS_BID: "Click a card in your hand to bid.",
         INITIAL_INSTRUCTIONS_REDRAW: "Click cards in the bidding pool to refill your hand to six cards.",
         INITIAL_INSTRUCTIONS_PLACE: "Place one 1-pip pyramid onto the board on any unoccupied territory or wasteland space.",
@@ -62,7 +61,7 @@ export const gameApgamesEn = {
         LABEL_WARNING: "This is a declaration round!",
         MAGICIAN_NEEDS_AS: "The Magician (I) must choose its suit using the \"as\" keyword.",
         MAY_CONTINUE: "Looks like a valid move. You may submit now, or keep going.",
-        MAY_ORIENT: "Looks like a valid move. You may also click the piece's cell, or a cell next to it, to change the way it faces, or click Skip Reorient if it's offered.",
+        MAY_ORIENT: "Looks like a valid move. You may also click the piece's cell or an adjacent cell to change its orientation, or click Skip Reorient if available.",
         LOST_IN_VOID: "If you submit now, the piece in the void will be destroyed.",
         REST_SKIPPED: "If you submit now, the rest of the card's power will be skipped.",
         NO_VICTIM_THERE: "There is no such enemy piece in that cell.",
@@ -2890,9 +2889,9 @@ export class GnosticaGame extends GameBaseSequenced {
         return GnosticaBoard.coords2algebraic(x + dx, y + dy);
     }
 
-    // Whether `step` is a piece-target special (tradeHands/hierophantReplace, the only two requiring an ENEMY on the self-or-facing cell) with NO legal candidate right now.
-    private specialStepHasNoLegalTarget(ctx: GnosticaGame, step: PowerStep, minions: readonly IPieceRef[]): boolean {
-        if (!("special" in step) || (step.special !== "tradeHands" && step.special !== "hierophantReplace")) {
+    // Whether `step` is a hand trade, which needs an ENEMY on the self-or-facing cell, with NO legal candidate right now.
+    private tradeHasNoLegalTarget(ctx: GnosticaGame, step: PowerStep, minions: readonly IPieceRef[]): boolean {
+        if (!("special" in step) || step.special !== "tradeHands") {
             return false;
         }
         // Checked against EVERY minion in `minions` (chainMinion may leave 2+ live candidates); `ctx` matters because validatePowerSteps applies to a CLONE, not `this`.
@@ -4725,17 +4724,13 @@ export class GnosticaGame extends GameBaseSequenced {
             } else {
                 if (i >= steps.length) {
                     record.stop = { cardUid: top.cardUid, def: cardDef, step, stepIndex, minions: top.minions, istep: undefined, priorSteps: steps.slice(0, i), game: clone ?? this, mustTarget: sameTargetWanted };
-                    // Nothing more given - a step past the card's own first stays optional, UNLESS provably impossible (no legal target at all), which an open facing could still change.
-                    if (!last.soft && this.specialStepHasNoLegalTarget(clone ?? this, step, top.minions)) {
-                        const cardName = cardByUid(top.cardUid).name;
-                        const key = (step as { special: SpecialPower }).special === "tradeHands"
-                            ? "apgames:validation.gnostica.TRADEHANDS_SKIPPED_NO_TARGET"
-                            : "apgames:validation.gnostica.HIEROPHANT_SKIPPED_NO_TARGET";
-                        return { valid: true, complete: 1, message: i18next.t(key, { card: cardName }) };
-                    }
                     // An entry's OWN first step (nextStepIndex 0) arriving with nothing supplied is reachable ONLY via World's push (Fool's own push always forcePauses) - #49 forbids a no-op completion here.
                     if (borrowed && top.nextStepIndex === 0) {
                         return AWAITING_INPUT;
+                    }
+                    // A later step stays optional, UNLESS it is a trade with provably no one to trade with, which an open facing could still change.
+                    if (!last.soft && this.tradeHasNoLegalTarget(clone ?? this, step, top.minions)) {
+                        return { valid: true, complete: 1, message: i18next.t("apgames:validation.gnostica.TRADEHANDS_SKIPPED_NO_TARGET", { card: cardByUid(top.cardUid).name }) };
                     }
                     // Moon's own move step genuinely pushed a territory over capacity - its own attack step is no longer optional, since skipping it would leave that territory illegally over-full.
                     if (moonRestoreCell !== undefined) {
