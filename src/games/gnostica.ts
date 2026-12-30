@@ -1811,7 +1811,7 @@ export class GnosticaGame extends GameBaseSequenced {
                 if ( CELL_RE.test(tempwhat) ) {
                     step.targetCell = tempwhat.toLowerCase();
                     step.mode = "tile";
-                } else if ( CARD_UID_RE.test(tempwhat) ) {
+                } else if ( CARD_UID_RE.test(tempwhat) && step.action === "fly" ) {
                     step.card = tempwhat;
                     step.mode = "tile";
                 } else if ( PIECE_REF_RE.test(tempwhat) ) {
@@ -1905,6 +1905,10 @@ export class GnosticaGame extends GameBaseSequenced {
                         pm.steps.push(step);
                         continue;
                     }
+                } else if ( step.action === "fly" ) {
+                    //Fly requires the nextseg be "to".
+                    pm.error = "BAD_STEP_CONTENT";
+                    break;
                 }
 
                 if (nextseg === "orient") {
@@ -1935,6 +1939,16 @@ export class GnosticaGame extends GameBaseSequenced {
                         pm.error = "SURPLUS_STEP_CONTENT";
                         break;
                     }
+                } else {
+                    //Bad nextseg.
+                    pm.error = "BAD_STEP_CONTENT";
+                    break;
+                }
+                
+                //Check for nonsense at the end.
+                if (segment.length > 0) {
+                    pm.error = "SURPLUS_STEP_CONTENT";
+                    break;
                 }
 
                 //I think we can assume completeness here.
