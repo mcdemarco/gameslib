@@ -92,7 +92,7 @@ export function testGame(opts: TestGameOpts): GnosticaGame {
             biddingPool: bidding ? [] : undefined,
             turnOrder: bidding ? Array.from({ length: numplayers }, (_, i) => i + 1) : [],
             drawn: opts.drawn ?? [],
-            traded: {},
+            traded: Array.from({ length: numplayers }, () => []),
             continued: opts.continued,
         }],
     } as unknown as IGnosticaState;

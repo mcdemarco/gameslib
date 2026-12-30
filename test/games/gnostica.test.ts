@@ -3,6 +3,7 @@ import "mocha";
 import { expect } from "chai";
 import i18next from "i18next";
 import { addResource } from "../../src";
+import { replacer } from "../../src/common";
 import { resolveRenderLabel, type RenderLabel } from "../../src/common/render-label";
 import { GnosticaGame } from "../../src/games/gnostica";
 import { Piece } from "../../src/games/gnostica/piece";
@@ -7042,6 +7043,11 @@ describe("Gnostica: Justice's trade and its continued attack", () => {
         expect(hands(1)).to.deep.equal([theirs, filler, Array(6).fill("")]);
         expect(hands(2)).to.deep.equal([theirs, filler, Array(6).fill("")]);
         expect(hands(3)).to.deep.equal([Array(6).fill(""), Array(6).fill(""), third]);
+        // Nor does anything else in the state they are sent name one.
+        const sent = JSON.stringify(g.state({ strip: true, player: 3 }).stack.at(-1), replacer);
+        for (const uid of [...filler, ...theirs]) {
+            expect(sent, uid).to.not.include(`"${uid}"`);
+        }
     });
 
     it("lets the first holder follow a traded card through a second trade, and forgets it once it leaves every hand", () => {
@@ -7062,16 +7068,45 @@ describe("Gnostica: Justice's trade and its continued attack", () => {
         expect(hands(1)).to.deep.equal([theirs, blank, filler]); // player 1 still sees the cards they gave away, now in player 3's hand
         expect(hands(2)).to.deep.equal([theirs, third, filler]); // player 2 held both lots of cards
         expect(hands(3)).to.deep.equal([blank, third, filler]); // player 3 only knows what they gave away
+        const listed = (uids: string[], holder: number) => uids.map(uid => ({ uid, holder }));
+        expect(g.traded).to.deep.equal([listed(filler, 3), [...listed(theirs, 1), ...listed(filler, 3)], listed(third, 2)]);
     });
 
     it("clears a traded card from the record once it leaves every hand", () => {
         const g = justice();
         g.move(trade);
-        expect(Object.keys(g.traded)).to.have.members([...filler, ...theirs]);
+        const recorded = () => g.traded.flat().map(({ uid }) => uid);
+        expect(recorded()).to.have.members([...filler, ...theirs]);
         g.hands[0] = g.hands[0].filter(uid => uid !== "PD");
         g.hands[1] = g.hands[1].filter(uid => uid !== "2R");
         g.move("use 11 as S/with m0.2 shrink n0.1 1");
-        expect(Object.keys(g.traded)).to.not.include.members(["PD", "2R"]);
+        expect(recorded()).to.have.members([...filler, ...theirs].filter(uid => uid !== "PD" && uid !== "2R"));
+    });
+
+    // Player 2 holds a card everyone saw drawn and one player 1 traded away.
+    const seen = (lastTurner?: number) => {
+        const g = testGame({
+            board: [{ x: 0, y: 0, uid: "AC", pieces: [[1, 1, "U"]] }, { x: 1, y: 0, uid: "AD", pieces: [[2, 1, "U"]] }],
+            hands: [["2R"], ["KD", "PD"]], currplayer: 2, drawn: ["KD"],
+        });
+        g.traded[0] = [{ uid: "PD", holder: 2 }];
+        g.lastTurner = lastTurner as typeof g.lastTurner;
+        return g;
+    };
+
+    it("hides a card that was discarded and then drawn straight back from the reshuffled deck", () => {
+        const g = seen();
+        g.move("discard KD PD draw 2"); // the deck is empty, so they are the only cards to draw
+        expect(g.hands[1]).to.have.members(["KD", "PD"]);
+        expect(g.state({ strip: true, player: 1 }).stack.at(-1)!.hands[1]).to.deep.equal(["", ""]);
+    });
+
+    it("forgets the cards of an eliminated player", () => {
+        const g = seen(2); // player 2's declared last turn, short of the target
+        g.move("discard draw 0");
+        expect(g.eliminated).to.deep.equal([2]);
+        expect(g.drawn).to.deep.equal([]);
+        expect(g.traded).to.deep.equal([[], []]);
     });
 
     it("remembers how it was reached: used, played, or used through the World", () => {

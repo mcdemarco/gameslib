@@ -608,6 +608,12 @@ interface IPowerPlay {
     owed?: string[];
 }
 
+// A card in another player's hand, and whose hand it is in.
+interface ITradedCard {
+    uid: string;
+    holder: playerid;
+}
+
 interface IMoveState extends IIndividualState {
     currplayer: playerid;
     board: UnboundedSquareBoard<CellContents>;
@@ -632,8 +638,8 @@ interface IMoveState extends IIndividualState {
     biddingPool?: string[];
     // Hand cards every player has seen, because they came from a public pile (the bidding pool or the discards); only they stay face-up in other players' views of a hand.
     drawn: string[];
-    // Hand cards that only some players have seen, because a hand trade moved them: uid -> the players who held them before the trade.
-    traded: Record<string, number[]>;
+    // For each player, the cards they gave away in a hand trade that are still in another player's hand.
+    traded: ITradedCard[][];
     // "Tournament rules": in the "bidding" variant, play order is the rank order of the cards everyone bid (majors always outrank minors); seating order until the bids resolve, and always empty otherwise.
     turnOrder: playerid[];
 }
@@ -729,7 +735,7 @@ export class GnosticaGame extends GameBaseSequenced {
     public bidPositions: (number | null)[] | undefined;
     public biddingPool: string[] | undefined;
     public drawn: string[] = [];
-    public traded: Record<string, number[]> = {};
+    public traded: ITradedCard[][] = [];
     public turnOrder!: playerid[];
 
     // How many players have already redrawn - reads the last REAL commit's hands (this.stack's top), immune to a live preview's own in-progress mutation.
@@ -796,7 +802,7 @@ export class GnosticaGame extends GameBaseSequenced {
                 bidPositions: this.variants.includes("bidding") ? new Array(this.numplayers).fill(null) as (number | null)[] : undefined,
                 biddingPool: this.variants.includes("bidding") ? [] : undefined,
                 drawn: [],
-                traded: {},
+                traded: Array.from({ length: this.numplayers }, () => []),
                 turnOrder: this.variants.includes("bidding") ? [...Array(this.numplayers)].map((_, i) => (i + 1) as playerid) : [],
                 buffer: undefined
             };
@@ -847,7 +853,7 @@ export class GnosticaGame extends GameBaseSequenced {
         this.bidPositions = state.bidPositions !== undefined ? [...state.bidPositions] : undefined;
         this.biddingPool = state.biddingPool !== undefined ? [...state.biddingPool] : undefined;
         this.drawn = [...state.drawn];
-        this.traded = Object.fromEntries(Object.entries(state.traded).map(([uid, players]) => [uid, [...players]]));
+        this.traded = state.traded.map(cards => [...cards]);
         this.turnOrder = [...state.turnOrder];
         this.frames = state.frames ? [...state.frames] : [];
         this.continued = state.continued ? [...state.continued] : [];
@@ -874,7 +880,7 @@ export class GnosticaGame extends GameBaseSequenced {
             bidPositions: this.bidPositions !== undefined ? [...this.bidPositions] : undefined,
             biddingPool: this.biddingPool !== undefined ? [...this.biddingPool] : undefined,
             drawn: [...this.drawn],
-            traded: Object.fromEntries(Object.entries(this.traded).map(([uid, players]) => [uid, [...players]])),
+            traded: this.traded.map(cards => [...cards]),
             turnOrder: [...this.turnOrder],
             frames: this.frames.length > 0 ? [...this.frames] : [],
             continued: this.continued.length > 0 ? [...this.continued] : undefined,
@@ -892,10 +898,10 @@ export class GnosticaGame extends GameBaseSequenced {
         };
         if (opts !== undefined && opts.strip) {
             state.stack = state.stack.map(mstate => {
-                const entry = {...mstate, hands: mstate.hands.map(h => [...h])};
+                const entry = {...mstate, hands: mstate.hands.map(h => [...h]), traded: mstate.traded.map((cards, i) => i + 1 === opts.player ? [...cards] : [])};
                 for (let p = 1; p <= this.numplayers; p++) {
                     if (p === opts.player) { continue; }
-                    entry.hands[p - 1] = entry.hands[p - 1].map(uid => entry.drawn.includes(uid) || (opts.player !== undefined && entry.traded[uid]?.includes(opts.player)) ? uid : UNREVEALED_UID);
+                    entry.hands[p - 1] = entry.hands[p - 1].map(uid => entry.drawn.includes(uid) || entry.traded.flat().some(card => card.uid === uid) ? uid : UNREVEALED_UID);
                 }
                 return entry;
             });
@@ -1227,11 +1233,15 @@ export class GnosticaGame extends GameBaseSequenced {
             this.nextPlayer();
             this.checkEOG();
         }
-        const inHand = (uid: string): boolean => this.hands.some(hand => hand.includes(uid));
-        this.drawn = this.drawn.filter(inHand);
-        this.traded = Object.fromEntries(Object.entries(this.traded).filter(([uid]) => inHand(uid)));
+        this.forgetSpentCards();
         this.saveState();
         return this;
+    }
+
+    // Takes the cards that have left their hand off the records of which hand cards have been seen.
+    private forgetSpentCards(): void {
+        this.drawn = this.drawn.filter(uid => this.hands.some(hand => hand.includes(uid)));
+        this.traded = this.traded.map(cards => cards.filter(({ uid, holder }) => this.hands[holder - 1].includes(uid)));
     }
 
     // Performs what move() recorded but a preview must not: every deck draw, in the order the steps recorded them, logging each into the step's own result group.
@@ -1254,6 +1264,8 @@ export class GnosticaGame extends GameBaseSequenced {
                     break;
                 }
                 case "draw": {
+                    // A card this move discarded may be drawn straight back from a reshuffled deck, unseen.
+                    this.forgetSpentCards();
                     const drawn = this.drawCards(effect.count);
                     this.cardsDrawn[this.currplayer - 1] = drawn;
                     result = { type: "deckDraw", count: drawn, from: "deck" };
@@ -4259,10 +4271,14 @@ export class GnosticaGame extends GameBaseSequenced {
     private tradeHands(targetRef: IPieceRef, otherHand: string[],): number {
         const target = this.getPiece(targetRef);
         const mine = [...this.hands[this.currplayer - 1]];
-        // Each side remembers the cards it handed over, though nobody else saw them.
-        for (const [uid, from] of [...mine.map(uid => [uid, this.currplayer] as const), ...otherHand.map(uid => [uid, target.owner] as const)]) {
-            this.traded[uid] = [...new Set([...(this.traded[uid] ?? []), from])];
-        }
+        // Cards given away in earlier trades are followed to their new hand, and each side remembers the cards it hands over now.
+        const me = this.currplayer;
+        const them = target.owner as playerid;
+        this.traded = this.traded.map((cards, i) => cards
+            .map(({ uid, holder }) => ({ uid, holder: holder === me ? them : holder === them ? me : holder }))
+            .filter(({ holder }) => holder !== i + 1));
+        this.traded[me - 1].push(...mine.map(uid => ({ uid, holder: them })));
+        this.traded[them - 1].push(...otherHand.map(uid => ({ uid, holder: me })));
         this.hands[this.currplayer - 1].length = 0;
         this.hands[this.currplayer - 1].push(...otherHand);
         otherHand.length = 0;
