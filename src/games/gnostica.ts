@@ -1926,7 +1926,7 @@ export class GnosticaGame extends GameBaseSequenced {
 
                 if (nextseg === "orient") {
                     if (segment.length === 0) {
-                        if (! lastStep) {
+                        if ( lastStep ) {
                             step.complete = -1;
                             pm.valid = true;
                         } else {

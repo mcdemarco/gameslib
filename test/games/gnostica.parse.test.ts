@@ -112,6 +112,8 @@ describe("Gnostica parsing", () => {
         expect(g.parseMove("play AC/with m0.2 at n0 create")).to.have.deep.property("valid", true);
         expect(g.parseMove("use 11/skip/with m0.1 shrink n0.1 1")).to.have.deep.property("valid", true);
 
+        expect(g.parseMove("use 09/with m0.2 fly m0.2 to m1 orient")).to.have.deep.property("valid", true);
+
     });
     
     it ("Pickles", () =>  {
@@ -189,6 +191,7 @@ describe("Gnostica parsing", () => {
         expect(g.parseMove("use AS/with m0.2 shrink n0.1 1 banana split")).to.have.deep.property("valid", false);
         expect(g.parseMove("use AR/with m0.2 move m0.2 1 orien N")).to.have.deep.property("valid", false);
         expect(g.parseMove("play 01 as C as via 00/with m0.2 at n0 create U")).to.have.deep.property("valid", false);
+        expect(g.parseMove("play 21 as via 00/with l0.2 fly l0.2 to l-1")).to.have.deep.property("valid", false);
     });
 
     it("marks a special power's step complete only once its fields are typed", () => {
