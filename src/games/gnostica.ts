@@ -65,7 +65,7 @@ export const gameApgamesEn = {
         LOST_IN_VOID: "If you submit now, the piece in the void will be destroyed.",
         REST_SKIPPED: "If you submit now, the rest of the card's power will be skipped.",
         NO_VICTIM_THERE: "There is no such enemy piece in that cell.",
-        PAIRED_STEP_REQUIRED: "This move is only legal as the first half of the card's shortcut - add the card's second step, acting on the same piece.",
+        PAIRED_STEP_REQUIRED: "You may not skip this card's second action, because that would leave you in an illegal position.",
         SAME_TARGET_REQUIRED: "The card's shortcut only works if its second step acts on the same piece the first step just produced.",
         SKIP_NOT_ALLOWED: "This card's first power can't be skipped.",
         MOON_MUST_RESTORE_CAPACITY: "The Moon (XVIII) moved a piece into an already-full territory, so its attack must destroy a piece there to bring it back within the 3-piece limit.",
@@ -3112,6 +3112,11 @@ export class GnosticaGame extends GameBaseSequenced {
         if (onlyCount === undefined && suitUid === "R") {
             const legal = isPieceTarget ? this.rodPieceDistances(pending, targetRef) : this.rodPushDistances(pending.minion);
             onlyCount = legal.length === 1 ? legal[0] : undefined;
+        }
+        // Death's second sword may still make an attack legal when the stash can't supply the piece one pip smaller.
+        if (isPieceTarget && pending.opts.bothSwords === true
+            && this.swordsPipsOptions({ ...pending, istep: { ...pending.istep, targetPiece: targetRef } }).some(option => option.value === "1" && option.disabled)) {
+            onlyCount = undefined;
         }
         let step: Partial<IStep>;
         if (suitUid === "D") {

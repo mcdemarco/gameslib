@@ -1111,6 +1111,23 @@ describe("Gnostica: activate/play - major arcana chaining", () => {
             expect(attacks.map(b => [labelText(b.label), crossed(b)])).to.deep.equal([["Attack for 2", false], ["Attack for 1", true]]);
         });
 
+        it("asks a 1-pip minion for the amount only when the victim's owner has no piece one pip smaller", () => {
+            const stocked = setup(1, "3C", [[2, 3, "U"]]);
+            expect(stocked.handleClick("use 13", -1, -1, "_btn_target_n0.3").move).eq("use 13/with m0.1 shrink n0.3 1");
+
+            const g = testGame({
+                board: [{ x: 0, y: 0, uid: "13", pieces: [[1, 1, "E"]] }, { x: 1, y: 0, uid: "3C", pieces: [[2, 3, "U"]] }],
+                hands: [filler, filler],
+                stashes: { 2: [5, 0, 4] },
+            });
+            const targeted = g.handleClick("use 13", -1, -1, "_btn_target_n0.3");
+            expect(targeted).to.deep.include({ move: "use 13/with m0.1 shrink n0.3", valid: true, complete: -1 });
+            const attack = g.handleClick(targeted.move, -1, -1, "_btn_pips_2");
+            expect(attack).to.deep.include({ move: "use 13/with m0.1 shrink n0.3 2", valid: true, complete: 1 });
+            g.move(attack.move);
+            expect(g.board.get("n0")!.pieces[0]).to.deep.include({ owner: 2, size: 1 });
+        });
+
         it("a piece shrink's total acts across its whole range: 3->1 (size-1 minion, capped at 2), 2->0 and 3->0 (destroyed), and a total above what's there wipes out (4 acts as 3)", () => {
             const a = setup(1, "3C", [[2, 3, "U"]]);
             expect(a.validateMove("use 13/with m0.1 shrink n0.3 3").valid).to.be.false; // 3 > 2 x 1
