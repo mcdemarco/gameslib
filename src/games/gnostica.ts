@@ -1405,7 +1405,8 @@ export class GnosticaGame extends GameBaseSequenced {
                         } else {
                             //If there are other segments after a partial as, we fail this one.
                             if (! lastStep) {
-                                return pm;
+                                pm.error = "BAD_AS_CONTENT";
+                                break;
                             }
                         }
                         //We splice off this as to get the next one.
