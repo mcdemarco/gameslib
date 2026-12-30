@@ -2235,15 +2235,22 @@ describe("Gnostica: Judgement's draw from the discards", () => {
         expect(judgement(["2R", "3R", "4R", "5D"], ["AC", "2C"], 1).validateMove("use 20/with m0.1 draw AC").complete).eq(1); // a 1-pip minion
     });
 
-    it("takes a card from the discard pile's display, and ignores the deck's", () => {
-        const g = judgement(["2R", "3R", "4R", "5D"], ["AC"]);
-        const move = "use 20/with m0.2 draw";
-        const shown = g.clone();
-        shown.move(move, { partial: true });
-        const { areas } = shown.render().at(-1) as { areas: { label?: { textKey?: string }; pieces?: string[] }[] };
-        const cups = (label: string): string => areas.find(a => a.label?.textKey === `apgames:validation.gnostica.${label}`)!.pieces!.find(key => key.includes("C_spot"))!;
-        expect(g.handleClick(move, -1, -1, cups("LABEL_DISCARDS")).move).eq(`${move} AC`);
-        expect(g.handleClick(move, -1, -1, cups("LABEL_DECK"))).to.deep.include({ move, message: g.validateMove(move).message });
+    it("takes cards from the discard pile's display, and ignores every other card on show", () => {
+        const g = judgement(["2R", "01"], ["3C", "07", "8D", "2C"], 3);
+        for (const move of ["use 20", "use 20/with m0.3 draw 3C 07", "use 20/with m0.3 draw 3C 07 8D"]) {
+            const { message } = g.validateMove(move);
+            const shown = g.clone();
+            shown.move(move, { partial: true });
+            const { areas } = shown.render().at(-1) as { areas: { type: string; label?: { textKey?: string }; pieces?: string[] }[] };
+            const pile = areas.find(a => a.label?.textKey === "apgames:validation.gnostica.LABEL_DISCARDS")!.pieces!;
+            const others = areas.filter(a => a.type === "pieces").flatMap(a => a.pieces!).filter(key => !pile.includes(key));
+            expect(others).to.include.members(move.includes("draw") ? ["c2R", "c01", "c3C", "c07"] : ["c2R", "c01"]); // cards already taken show in the hand
+            for (const key of others) {
+                expect(g.handleClick(move, -1, -1, key), `${move} + ${key}`).to.deep.include({ move, message });
+            }
+        }
+        expect(g.handleClick("use 20", -1, -1, "C_spot_2").move).to.match(/^use 20\/with m0\.3 draw [23]C$/);
+        expect(g.handleClick("use 20", -1, -1, "c07").move).eq("use 20/with m0.3 draw 07");
     });
 
     it("answers a discard-pile click that nothing is waiting for with the current status, not the default handler's", () => {
@@ -3648,6 +3655,33 @@ describe("Gnostica: handleClick - minor arcana power steps", () => {
             expect(g.handleClick("use 09", -1, -1, "_btn_target_o0").message).eq(expected);
         });
 
+        it("crosses out Use without a minion on any territory, and Play with an empty hand", () => {
+            const bar = (hand: string[], onTerritory: boolean): (string | undefined)[] => {
+                const mine: TestPiece[] = [[1, 1, "E"]], theirs: TestPiece[] = [[2, 1, "N"]];
+                const g = testGame({
+                    board: [{ x: 0, y: 0, uid: "2R", pieces: onTerritory ? mine : theirs }, { x: 1, y: 0, pieces: onTerritory ? theirs : mine }],
+                    hands: [hand, filler],
+                });
+                const rep = g.render().at(-1) as unknown as { areas: { type: string; buttons?: { value?: string }[] }[] };
+                return rep.areas.find(area => area.type === "buttonBar")!.buttons!.map(b => b.value);
+            };
+            expect(bar(["KR"], true)).to.include.members(["use", "play", "orient", "discard", "pass"]);
+            expect(bar([], true)).to.include.members(["use", "_disabled_play", "orient", "discard", "pass"]);
+            expect(bar(["KR"], false)).to.include.members(["_disabled_use", "play", "orient", "discard", "pass"]);
+        });
+
+        it("says why a card worth more than the territory attacked can't replace it", () => {
+            addResource("en");
+            const g = testGame({
+                board: [{ x: 0, y: 0, uid: "AS", pieces: [[1, 1, "E"]] }, { x: 1, y: 0, uid: "2R" }],
+                hands: [["KR", "3S"], filler],
+            });
+            const move = g.handleClick("use AS", -1, -1, "_btn_target_n0").move;
+            const refused = g.handleClick(move, -1, -1, "cKR");
+            expect(refused.move).eq(move);
+            expect(refused.message).to.include(i18next.t("apgames:validation.gnostica.BAD_SHRINK_VALUE", { current: 1, newValue: 2, pips: 1 }));
+        });
+
         it("crosses out each target its power could do nothing legal to", () => {
             const live = (move: string, opts: Parameters<typeof testGame>[0]): string[] => {
                 const g = testGame(opts);
@@ -3676,6 +3710,12 @@ describe("Gnostica: handleClick - minor arcana power steps", () => {
             expect(live("use 09", at("09", [[1, 1, "E"]], [[2, 1, "N"]]))).to.not.include("n0");
             expect(live("use 09", at("09", [[1, 1, "W"]], []))).to.deep.equal(["m0.1"]);
             expect(live("use 09", at("09", [[1, 1, "E"]], []))).to.include("n0");
+            // Hierophant: not an enemy whose size the player has none left of.
+            expect(live("use 05", at("05", [[1, 1, "E"]], [[2, 3, "N"], [2, 2, "N"]], { stashes: { 1: [4, 5, 0], 2: [5, 4, 4] } }))).to.deep.equal(["n0.2"]);
+            // Strength: a first step only legal as half of the shortcut (no 2-pips left) leaves the second just the piece it grew.
+            const strength = (twos: number) => live("use 08/with m0.1 grow n0.1.N.1/with m0.1", at("08", [[1, 1, "E"]], [[1, 1, "N"], [2, 1, "N"]], { stashes: { 1: [3, twos, 5], 2: [4, 5, 5] } }));
+            expect(strength(0)).to.deep.equal(["n0.2"]);
+            expect(strength(5)).to.have.members(["m0.1", "n0.1", "n0.2"]);
             // A minion on a wasteland can face the void, where nothing can be created.
             expect(live("play AC", {
                 board: [{ x: 0, y: 0, uid: "2R" }, { x: 1, y: 0, pieces: [[1, 1, "E"]] }], hands: [["AC", "3S"], filler],

@@ -500,6 +500,8 @@ interface IPendingStep {
     priorSteps: IStep[];
     // computeShortcutOpts's result for the CURRENT step - lets unavailableModes's button pre-filter account for a same-target-shortcut/Moon card.
     opts: PowerOpts;
+    // The one piece this step may act on, when the step before it was only legal as the first half of a shortcut.
+    mustTarget?: IPieceRef;
     // The current step's own content as typed so far, already resolved into an IStep - completeness gates and click handlers read it directly.
     istep: IStep;
     // Set on the move's last step when it is complete: it stays the pending step for what a click can still add to it.
@@ -564,6 +566,7 @@ interface IWalkPoint {
     priorSteps: IStep[];
     game: GnosticaGame;
     softComplete?: boolean;
+    mustTarget?: IPieceRef;
 }
 
 // What a pending step offers next: its choice buttons, and the move each button, board cell or hand card makes ("_btn_<value>", "cell:<cell>", "card:<uid>").
@@ -2494,10 +2497,14 @@ export class GnosticaGame extends GameBaseSequenced {
 
         // Before a player has any piece, placing one is the only action; a button the move already reflects is greyed.
         const placeOnly = highlighted.has("place") || (!this.inPowerPlay(head) && !this.hasPiecesOnBoard(this.currplayer));
+        // Use needs a territory with one of the player's minions on it, and Play a card in hand.
+        const unusable = (value: string): boolean => value === "play" ? this.hands[this.currplayer - 1].length === 0
+            : value === "use" && ![...this.board.entries()].some(([, , t]) => t.card !== undefined && t.pieces.some(p => p.owner === this.currplayer));
         const topLevel = (placeOnly
             ? [["apgames:buttons.gnostica.place", "place"]]
             : [["apgames:buttons.gnostica.use", "use"], ["apgames:buttons.gnostica.play", "play"], ["apgames:buttons.gnostica.orient", "orient"], ["apgames:buttons.gnostica.discard", "discard"], ["apgames:buttons.pass", "pass"]]
-        ).map(([key, value]): ButtonBarButton => ({ label: this.neutralAreaLabel(key), value, ...(highlighted.has(value) ? { fill: GREYED_BUTTON_FILL } : {}) }));
+        ).map(([key, value]): ButtonBarButton => ({ label: this.neutralAreaLabel(key), value, ...(highlighted.has(value) ? { fill: GREYED_BUTTON_FILL }
+            : unusable(value) ? { attributes: [{ name: "text-decoration", value: "line-through" }] } : {}) }));
         // The actions are only a choice before the move has one; discarding nothing and drawing nothing is a pass.
         if (head === undefined && this.continued.length === 0) {
             topLevel.forEach(b => made.set(b.value!, b.value === "pass" ? `discard draw 0${last}` : `${b.value}${last}`));
@@ -2600,7 +2607,7 @@ export class GnosticaGame extends GameBaseSequenced {
     // `ownLast` moves the acting player's own pieces after everyone else's (Swords: destroying your own minion is the least likely pick).
     private pieceCandidateOptions(
         pending: IPendingStep, verb: TargetVerb,
-        opts: { disabled?: (ref: string) => boolean; includeSelf?: boolean; filter?: (piece: Piece) => boolean; ownLast?: boolean; selfVerb?: TargetVerb } = {},
+        opts: { disabled?: (ref: string, piece: Piece) => boolean; includeSelf?: boolean; filter?: (piece: Piece) => boolean; ownLast?: boolean; selfVerb?: TargetVerb } = {},
     ): ChoiceOption[] {
         const { disabled, includeSelf = true, filter, ownLast = false, selfVerb = verb } = opts;
         const faceCell = this.minorTargetCell(pending.minion);
@@ -2615,7 +2622,7 @@ export class GnosticaGame extends GameBaseSequenced {
             }
             seen.add(ref);
             const piece = this.getPiece(candidate);
-            const option = { value: ref, label: this.ownerButtonLabel(selfAction ? selfVerb : verb, piece.owner), glyph: GnosticaGame.pieceButtonGlyph(piece), disabled: disabled?.(ref) };
+            const option = { value: ref, label: this.ownerButtonLabel(selfAction ? selfVerb : verb, piece.owner), glyph: GnosticaGame.pieceButtonGlyph(piece), disabled: disabled?.(ref, piece) };
             (ownLast && piece.owner === this.currplayer ? own : options).push(option);
         };
         // Self is always a candidate unless explicitly excluded (tradeHands/hierophantReplace, which require an enemy) - uniquified against the facing cell's own pieces below.
@@ -2658,7 +2665,10 @@ export class GnosticaGame extends GameBaseSequenced {
         if (pending.special === "orientAny") {
             return this.pieceCandidateOptions(pending, "orient");
         }
-        return this.pieceCandidateOptions(pending, pending.special === "tradeHands" ? "trade" : "replace", { includeSelf: false, filter: p => p.owner !== this.currplayer });
+        const enemies = { includeSelf: false, filter: (p: Piece) => p.owner !== this.currplayer };
+        return pending.special === "tradeHands"
+            ? this.pieceCandidateOptions(pending, "trade", enemies)
+            : this.pieceCandidateOptions(pending, "replace", { ...enemies, disabled: (_, p) => !this.hasStashAvailable(this.currplayer, p.size) });
     }
 
     // One candidate per real target for a fresh suit-power step - the tile at minorTargetCell plus every piece there, or Cups' "own"/every enemy piece/"new"; one click supplies mode + target.
@@ -2690,14 +2700,20 @@ export class GnosticaGame extends GameBaseSequenced {
         const selfVerb: TargetVerb | undefined = suitUid === "R" ? "move" : undefined;
         const tile = suitUid === "R" ? "apgames:buttons.gnostica.push_territory" : suitUid === "D" ? "apgames:buttons.gnostica.grow_territory" : "apgames:buttons.gnostica.attack_territory";
         return [
-            { value: faceCell, label: this.neutralAreaLabel(tile), disabled: unavailable.has("tile") },
+            { value: faceCell, label: this.neutralAreaLabel(tile), disabled: pending.mustTarget !== undefined || unavailable.has("tile") },
             ...this.pieceCandidateOptions(pending, verb, { disabled: ref => !this.canTargetPiece(pending, suitUid, ref), ownLast: suitUid === "S", selfVerb }),
         ];
     }
 
     // Whether a suit power could do anything legal to the named piece.
     private canTargetPiece(pending: IPendingStep, suitUid: MinorSuitUid, ref: string): boolean {
-        const { minion, opts, istep } = pending;
+        const { minion, opts, istep, mustTarget } = pending;
+        if (mustTarget !== undefined) {
+            const target = this.resolvePieceRef(ref);
+            if (target.kind !== "ok" || !GnosticaGame.samePiece(target.ref, mustTarget)) {
+                return false;
+            }
+        }
         switch (suitUid) {
             case "C":
                 return !("key" in this.validateCups(minion, "enemy", { action: "create", atCell: this.minorTargetCell(minion), targetPiece: ref }, opts));
@@ -2809,7 +2825,7 @@ export class GnosticaGame extends GameBaseSequenced {
                 return undefined;
             }
             const opts = "primitive" in p.step ? this.computeShortcutOpts(p.def, p.step.primitive, p.stepIndex, p.def.powers.length, p.step.opts) : {};
-            return { ...p.game.buildPending({ move: parsed, activeCardUid: p.cardUid, minions: p.minions, priorSteps: p.priorSteps, opts, istep: p.istep ?? { action: "with" } }, p.step), game: p.game };
+            return { ...p.game.buildPending({ move: parsed, activeCardUid: p.cardUid, minions: p.minions, priorSteps: p.priorSteps, opts, istep: p.istep ?? { action: "with" } }, p.step), game: p.game, mustTarget: p.mustTarget };
         };
         const held = pendingAt(record.held);
         const stop = pendingAt(record.stop);
@@ -3414,7 +3430,13 @@ export class GnosticaGame extends GameBaseSequenced {
         }
         if (key === "S.tile") {
             const faceCell = istep.targetCell!;
-            const amount = (this.board.get(faceCell)?.pointValue() ?? 0) - this.cardValueByUid(uid);
+            const current = this.board.get(faceCell)?.pointValue() ?? 0;
+            const newValue = this.cardValueByUid(uid);
+            const amount = current - newValue;
+            // A negative amount can't be written in a move.
+            if (amount < 0) {
+                return { move: this.moveString(pending.move), valid: false, message: i18next.t("apgames:validation.gnostica.BAD_SHRINK_VALUE", { current, newValue, pips: pending.minion.piece.size }) };
+            }
             return this.assembleStepMove(pending, { ...istep, withPiece: minionRef, card: uid, amount });
         }
         // Everything typed so far stays; the uid is the only thing this click adds.
@@ -3503,10 +3525,10 @@ export class GnosticaGame extends GameBaseSequenced {
             if (piece.startsWith("deck_")) {
                 return this.noop(parsed);
             }
-            // A card is in one place at a time, so a card key is a hand card unless it is in the discard pile; board cards are never clicked through the legend.
+            // The discard pile names only its majors one by one, so any other card key is a hand card; board cards are never clicked through the legend.
             const cardUid = GnosticaGame.cardKeyUid(piece);
             if (cardUid !== undefined) {
-                return this.discardPile.includes(cardUid) ? this.clickDiscardPile(parsed, cardUid) : this.clickHandCard(parsed, cardUid);
+                return /^\d{2}$/.test(cardUid) && this.discardPile.includes(cardUid) ? this.clickDiscardPile(parsed, cardUid) : this.clickHandCard(parsed, cardUid);
             }
         }
         return this.clickBoard(parsed, row, col, piece);
@@ -3516,6 +3538,10 @@ export class GnosticaGame extends GameBaseSequenced {
         const { head } = parsed;
         // A card already being played isn't in the hand it would replace from.
         const pendingForCard = this.parsePendingStep(parsed);
+        // Judgement takes only discards, and the ones already taken show in the hand.
+        if (pendingForCard?.special === "judgementDraw") {
+            return this.noop(parsed);
+        }
         const hand = (pendingForCard?.game ?? this).hands[this.currplayer - 1] ?? [];
         if (!hand.includes(uid)) {
             return this.ignoredClick(parsed, i18next.t("apgames:validation.gnostica.NOT_IN_HAND", { uid }));
@@ -4668,7 +4694,7 @@ export class GnosticaGame extends GameBaseSequenced {
                 // the flip consumes no segment
             } else {
                 if (i >= steps.length) {
-                    record.stop = { cardUid: top.cardUid, def: cardDef, step, stepIndex, minions: top.minions, istep: undefined, priorSteps: steps.slice(0, i), game: clone ?? this };
+                    record.stop = { cardUid: top.cardUid, def: cardDef, step, stepIndex, minions: top.minions, istep: undefined, priorSteps: steps.slice(0, i), game: clone ?? this, mustTarget: sameTargetWanted };
                     // Nothing more given - a step past the card's own first stays optional, UNLESS provably impossible (no legal target at all), which an open facing could still change.
                     if (!last.soft && this.specialStepHasNoLegalTarget(clone ?? this, step, top.minions)) {
                         const cardName = cardByUid(top.cardUid).name;
@@ -4704,7 +4730,7 @@ export class GnosticaGame extends GameBaseSequenced {
                 istep = steps[i];
                 i++;
             }
-            const here: IWalkPoint = { cardUid: top.cardUid, def: cardDef, step, stepIndex, minions: top.minions, istep, priorSteps: steps.slice(0, istep === undefined ? i : i - 1), game: clone ?? this };
+            const here: IWalkPoint = { cardUid: top.cardUid, def: cardDef, step, stepIndex, minions: top.minions, istep, priorSteps: steps.slice(0, istep === undefined ? i : i - 1), game: clone ?? this, mustTarget: sameTargetWanted };
             if (sameTargetWanted !== undefined && "primitive" in step && istep !== undefined && (istep.complete ?? -1) >= 0) {
                 const target = istep.targetPiece === undefined ? undefined : (clone ?? this).resolvePieceRef(istep.targetPiece);
                 if (target?.kind !== "ok" || !GnosticaGame.samePiece(target.ref, sameTargetWanted)) {
@@ -4776,7 +4802,7 @@ export class GnosticaGame extends GameBaseSequenced {
                     }
                 }
             }
-            if (cardDef.sameTargetShortcut && followed && waiverNeeded && "primitive" in step) {
+            if (cardDef.sameTargetShortcut && (followed ? waiverNeeded : awaitingPair) && "primitive" in step) {
                 const produced = outcome.producedPiece ?? outcome.newMinion;
                 sameTargetWanted = produced;
             }
