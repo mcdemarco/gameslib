@@ -745,9 +745,9 @@ describe("Gnostica: activate/play - minor arcana suit powers", () => {
             hands: [filler, filler],
             drawPile: ["AS"], // a real card, deliberately not placed on the board
         });
-        // "ZZ" isn't even grammatically a valid card-uid token - rejected by parseMove itself, before validateActivate's own UNKNOWN_CARD check ever runs.
         expect(g.validateMove("use ZZ").message).eq(i18next.t("apgames:validation.gnostica.INVALID_MOVE", { reason: "BAD_CARD_ID" })); // not a real card uid
-        expect(g.validateMove(`use AS`).message).eq(i18next.t("apgames:validation.gnostica.CARD_NOT_ON_BOARD", { uid: "AS" })); // real card, but not on the board
+        expect(g.validateMove("use 99").message).eq(i18next.t("apgames:validation.gnostica.CARD_NOT_ON_BOARD")); // no card has this number
+        expect(g.validateMove(`use AS`).message).eq(i18next.t("apgames:validation.gnostica.CARD_NOT_ON_BOARD")); // real card, but not on the board
         expect(g.validateMove(`use AR`).message).eq(i18next.t("apgames:validation.gnostica.NO_MINIONS_THERE", { uid: "AR" })); // player 1 has no minion at n0
     });
 
@@ -756,8 +756,18 @@ describe("Gnostica: activate/play - minor arcana suit powers", () => {
             board: [{ x: 0, y: 0, uid: "21", pieces: [[1, 1, "U"]] }],
             hands: [filler, filler],
         });
-        // "C" isn't a valid token in this grammar slot at all - rejected by parseMove itself, before validateWorldChoosePower's own NO_SUCH_MAJOR_ON_BOARD check ever runs.
+        // "C" isn't a valid token in this grammar slot at all, so parseMove itself rejects it.
         expect(g.validateMove(`use 21/with m0.1 C own m0 U`).message).eq(i18next.t("apgames:validation.gnostica.INVALID_MOVE", { reason: "BAD_OTHERWORD" }));
+    });
+
+    it("refuses to use the World as a card, or to fly a territory with the Hermit, that isn't on the board", () => {
+        const g = testGame({
+            board: [{ x: 0, y: 0, uid: "21", pieces: [[1, 1, "E"]] }, { x: 1, y: 0, uid: "09", pieces: [[1, 1, "E"]] }],
+            hands: [filler, filler],
+        });
+        for (const move of ["use 21 as 05", "use 09/with n0.1 fly AS to p0"]) {
+            expect(g.validateMove(move), move).to.deep.include({ valid: false, message: i18next.t("apgames:validation.gnostica.CARD_NOT_ON_BOARD") });
+        }
     });
 });
 

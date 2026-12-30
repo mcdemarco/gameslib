@@ -65,10 +65,10 @@ export const gameApgamesEn = {
         LOST_IN_VOID: "If you submit now, the piece in the void will be destroyed.",
         REST_SKIPPED: "If you submit now, the rest of the card's power will be skipped.",
         NO_VICTIM_THERE: "There is no such enemy piece in that cell.",
-        PAIRED_STEP_REQUIRED: "You may not skip this card's second action, because that would leave you in an illegal position.",
-        SAME_TARGET_REQUIRED: "The card's shortcut only works if its second step acts on the same piece the first step just produced.",
+        PAIRED_STEP_REQUIRED: "You may not skip this card's second power, because it would result in an illegal position.",
+        SAME_TARGET_REQUIRED: "You may not target a different piece for this card's second power, because it would result in an illegal position.",
         SKIP_NOT_ALLOWED: "This card's first power can't be skipped.",
-        MOON_MUST_RESTORE_CAPACITY: "The Moon (XVIII) moved a piece into an already-full territory, so its attack must destroy a piece there to bring it back within the 3-piece limit.",
+        MOON_MUST_RESTORE_CAPACITY: "The Moon (XVIII) moved a piece into an already-full territory, so to obey the 3-piece limit it must destroy a piece there.", 
         MUST_BE_SPOT_CARD: "A newly created territory must be a spot card (ranks A through 10).",
         MUST_PLACE_FIRST: "You have no pieces on the board, so you are required to use your entire turn to place one 1-pip pyramid onto the board.",
         MUST_TARGET_ENEMY: "You must select an enemy in the target territory in order to create another enemy there.",
@@ -77,14 +77,12 @@ export const gameApgamesEn = {
         NOTHING_TO_ATTACK: "There is no territory there to attack.",
         NOTHING_TO_GROW: "There is no territory there to grow.",
         NOT_AN_ELIGIBLE_MINION: "The selected minion is not eligible to act.",
-        NOT_A_WASTELAND: "You may ony create territory in a wasteland space.",
+        NOT_A_WASTELAND: "You may create territory only in a wasteland space.",
         NOT_IN_HAND: "That card is not in your hand.",
         NOT_YOUR_MINION: "The selected piece is not yours.",
         NO_CARD_THERE: "There is no territory there to activate.",
         NO_MINIONS_THERE: "You must have a minion in the territory in order to use it.",
         NO_POWER_STEPS_HERE: "The move is incomplete.",
-        NO_SUCH_MAJOR_ON_BOARD: "That major arcana card is not currently on the board.",
-        NO_SUCH_TILE: "That card is not on the board.",
         NO_TERRITORY_THAT_WAY: "There is no territory there to move.",
         NOTHING_TO_DECLINE: "There's nothing to decline right now.",
         ORIENT_NO_OP: "The piece is already facing in that direction.  Please choose a different direction or a different action.",
@@ -103,7 +101,6 @@ export const gameApgamesEn = {
         TOO_MANY_TO_DRAW: "You may not draw more than {{maxDraw}} cards.",
         TRADEHANDS_MUST_TARGET_ENEMY: "You must target an enemy piece in order to trade hands.",
         TRADEHANDS_SKIPPED_NO_TARGET: "There is no one for {{card}} to trade hands with, so that part of its power will be skipped when you submit.",
-        UNKNOWN_CARD: "The requested territory was not found.",
         WORLD_SELF_REFERENCE: "You cannot use World (XXI) on World itself.  Please choose a different major arcana card.",
         WRONG_PHASE: "\"{{move}}\" is not a legal move right now.",
     },
@@ -4539,12 +4536,9 @@ export class GnosticaGame extends GameBaseSequenced {
         if (cardUid === undefined) {
             return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.CLICK_CELL") };
         }
-        if (allCards().find(c => c.uid === cardUid) === undefined) {
-            return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.UNKNOWN_CARD", { uid: cardUid }) };
-        }
         const loc = this.findCardCell(cardUid);
         if (loc === undefined) {
-            return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.CARD_NOT_ON_BOARD", { uid: cardUid }) };
+            return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.CARD_NOT_ON_BOARD") };
         }
         if (this.eligibleMinionsForActivate(loc).length === 0) {
             return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.NO_MINIONS_THERE", { uid: cardUid }) };
@@ -5664,7 +5658,7 @@ export class GnosticaGame extends GameBaseSequenced {
             case "tile": {
                 const targetCell = this.resolveTileCard(step.card);
                 if (targetCell === undefined) {
-                    return { key: "apgames:validation.gnostica.NO_SUCH_TILE", params: { card: step.card } };
+                    return { key: "apgames:validation.gnostica.CARD_NOT_ON_BOARD" };
                 }
                 const minionErr = this.checkReach(minion, targetCell);
                 if (minionErr) return minionErr;
@@ -5717,7 +5711,7 @@ export class GnosticaGame extends GameBaseSequenced {
         const present = [...this.board.entries()].some(([, , t]) =>
             t.card !== undefined && t.card.major && t.card.uid === chosenUid);
         if (!present) {
-            return { key: "apgames:validation.gnostica.NO_SUCH_MAJOR_ON_BOARD", params: { uid: chosenUid } };
+            return { key: "apgames:validation.gnostica.CARD_NOT_ON_BOARD" };
         }
         return undefined;
     }
