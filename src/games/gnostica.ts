@@ -906,7 +906,7 @@ export class GnosticaGame extends GameBaseSequenced {
     // Ko makes a move that is otherwise ready one that can't be submitted; it never touches a move still being built.
     public validateMove(m: string): IValidationResult {
         const result = this.validateRules(m);
-        if (result.valid && (result.complete ?? -1) >= 0 && this.variants.includes("ko") && this.endsInKo(m)) {
+        if (result.valid && (result.complete ?? -1) >= 0 && this.phase === "main" && this.variants.includes("ko") && this.endsInKo(m)) {
             return { valid: true, complete: -1, message: i18next.t("apgames:validation.gnostica.KO") };
         }
         return result;
@@ -3851,10 +3851,9 @@ export class GnosticaGame extends GameBaseSequenced {
         if (uids.length > needed) {
             return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.REDRAW_COUNT_MISMATCH", { requested: uids.length, needed }) };
         }
-        for (const uid of uids) {
-            if (!this.biddingPool!.includes(uid)) {
-                return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.REDRAW_UID_NOT_IN_POOL", { uid }) };
-            }
+        const missing = uids.find((u, i) => !this.biddingPool!.includes(u) || uids.indexOf(u) !== i);
+        if (missing !== undefined) {
+            return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.REDRAW_UID_NOT_IN_POOL", { uid: missing }) };
         }
         if (uids.length < needed) {
             return { valid: true, complete: -1, message: i18next.t("apgames:validation.gnostica.INITIAL_INSTRUCTIONS_REDRAW") };
@@ -4036,7 +4035,7 @@ export class GnosticaGame extends GameBaseSequenced {
     // Shared by the ordinary discard and the High Priestess's.
     private discardFailure(step: IStep | undefined): PowerFailure | undefined {
         const discardUids = step?.cardList ?? [];
-        const uid = discardUids.find(u => !this.hands[this.currplayer - 1].includes(u));
+        const uid = discardUids.find((u, i) => !this.hands[this.currplayer - 1].includes(u) || discardUids.indexOf(u) !== i);
         if (uid !== undefined) {
             return { key: "apgames:validation.gnostica.NOT_IN_HAND", params: { uid } };
         }
@@ -4977,21 +4976,15 @@ export class GnosticaGame extends GameBaseSequenced {
             return this.invalidPieceRef(result.kind, minionRef, "apgames:validation.gnostica.NOT_AN_ELIGIBLE_MINION");
         }
         const minion = result.ref;
-        if ("primitive" in step) {
-            const suitUid = this.primitiveToSuit(step.primitive);
+        if ("primitive" in step || step.special === "magicianChoice") {
+            // The Magician's suit is always `borrowedPower` now - see applyPowerStep's matching cast for why it's still plain `string` here.
+            const suitUid = "primitive" in step ? this.primitiveToSuit(step.primitive) : borrowedPower! as MinorSuitUid;
             if ((istep!.complete ?? -1) < 0) {
-                return { complete: false };
+                // A Rods target still waits on its distance, which an upright minion has no direction for.
+                return istep!.mode !== undefined && this.rodNeedsFacing(suitUid, minion.piece) ? { key: "apgames:validation.gnostica.ROD_NEEDS_FACING" } : { complete: false };
             }
-            const opts = this.computeShortcutOpts(def, step.primitive, stepIndex, totalSteps, step.opts, paired);
+            const opts = "primitive" in step ? this.computeShortcutOpts(def, step.primitive, stepIndex, totalSteps, step.opts, paired) : {};
             return this.validateSuitPrimitive(suitUid, minion, istep!, opts);
-        }
-        if (step.special === "magicianChoice") {
-            // The suit is always `borrowedPower` now - see applyPowerStep's matching cast for why it's still plain `string` here.
-            const suitLetter = borrowedPower! as MinorSuitUid;
-            if ((istep!.complete ?? -1) < 0) {
-                return { complete: false };
-            }
-            return this.validateSuitPrimitive(suitLetter, minion, istep!, {});
         }
         if ((istep!.complete ?? -1) < 0) {
             return { complete: false };
@@ -5681,7 +5674,7 @@ export class GnosticaGame extends GameBaseSequenced {
         if (uids.length > maxDraw) {
             return { key: "apgames:validation.gnostica.TOO_MANY_TO_DRAW", params: { maxDraw, requested: uids.length } };
         }
-        const uid = uids.find(u => !this.discardPile.includes(u));
+        const uid = uids.find((u, i) => !this.discardPile.includes(u) || uids.indexOf(u) !== i);
         if (uid !== undefined) {
             return { key: "apgames:validation.gnostica.INVALID_MOVE", params: { reason: "NOT_IN_DISCARD", uid } };
         }

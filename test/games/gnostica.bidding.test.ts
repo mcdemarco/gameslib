@@ -301,7 +301,7 @@ describe("Gnostica: bidding variant, stage 2 (redraw)", () => {
         // specifically, rather than just tripping the count check.
         g.hands[g.currplayer - 1] = g.hands[g.currplayer - 1].slice(0, 4);
         const uid = g.biddingPool![0];
-        expect(() => g.move(`redraw ${uid} ${uid}`)).to.throw();
+        expect(g.validateMove(`redraw ${uid} ${uid}`).valid).to.be.false;
     });
 
     it("chatLog() names the drawn card, not a raw uid, when redrawing from the bidding pool", () => {
@@ -412,6 +412,17 @@ describe("Gnostica: bidding variant, stage 2 (redraw)", () => {
         expect(g.currplayer).eq(2); // the actual bid winner starts
         expect(g.results.some(r => r.type === "pass")).to.be.false; // no pass anywhere in this sequence
         expect(g.hands[0].length).eq(6); // untouched - nothing to discard or draw at a full hand
+    });
+
+    it("lets players take back the cards they bid in the ko variant", () => {
+        const g = new GnosticaGame(2, ["bidding", "ko"]);
+        g.hands[0] = ["08", "KS", "AC", "2C", "3C", "4C"];
+        g.hands[1] = ["04", "QS", "AR", "2R", "3R", "4R"];
+        g.move("bid 1");
+        g.move("bid 1");
+        g.move("redraw 04");
+        g.move("redraw 08"); // the only card left
+        expect(g.phase).eq("main");
     });
 
     it("a typed 'pass' is never accepted in bidding or redraw", () => {

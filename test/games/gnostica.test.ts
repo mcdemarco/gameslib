@@ -270,6 +270,14 @@ describe("Gnostica: discard", () => {
         expect(g.hands[0]).to.deep.equal(before);
     });
 
+    it("refuses the same card named twice, in an ordinary discard or a High Priestess's", () => {
+        const g = testGame({ board: [{ x: 0, y: 0, uid: "02", pieces: [[1, 1, "U"]] }], hands: [["2R", "3R", "4R"], ["5C"]] });
+        for (const move of ["discard 2R 2R", "discard 2R 2R draw 1", "use 02/discard 2R 2R draw 1"]) {
+            expect(g.validateMove(move).valid, move).to.be.false;
+        }
+        expect(g.validateMove("discard 2R 3R draw 1").valid).to.be.true;
+    });
+
     it("refuses a card not in hand, a draw above what was discarded, or a negative/non-numeric draw count", () => {
         const g = new GnosticaGame(2);
         g.move("place m0 U");
@@ -1636,6 +1644,18 @@ describe("Gnostica: activate/play - major arcana chaining", () => {
         expect(bar(two).filter(b => b.value?.startsWith("minion_"))).to.have.length(2); // both facing minions, not the upright one
     });
 
+    it("Rods: a typed move for an upright minion says why it can't act, with or without a distance", () => {
+        addResource("en");
+        for (const [uid, head] of [["AR", "use AR"], ["01", "use 01 as R"]]) {
+            const g = testGame({ board: [{ x: 0, y: 0, uid, pieces: [[1, 2, "U"]] }], hands: [filler, filler] });
+            for (const target of ["m0.2", "m0", "m0.2 1", "m0 1"]) {
+                const result = g.validateMove(`${head}/with m0.2 move ${target}`);
+                expect(result.valid, target).to.be.false;
+                expect(result.message, target).to.eq(i18next.t("apgames:validation.gnostica.ROD_NEEDS_FACING"));
+            }
+        }
+    });
+
     it("Rods played from the hand: clicking a cell with one facing and one upright minion picks the facing one without a picker", () => {
         const g = testGame({
             board: [{ x: 0, y: 0, uid: "AC", pieces: [[1, 1, "U"], [1, 2, "E"]] }, { x: 1, y: 0, uid: "AD", pieces: [[1, 1, "N"]] }],
@@ -2215,6 +2235,10 @@ describe("Gnostica: Judgement's draw from the discards", () => {
         expect(one.valid).to.be.true;
         expect(one.complete).eq(0);
         expect(g.validateMove("use 20/with m0.2 draw AC 2C").complete).eq(1);
+    });
+
+    it("refuses the same discard named twice", () => {
+        expect(judgement(["2R", "3R"], ["AC", "2C"]).validateMove("use 20/with m0.2 draw AC AC").valid).to.be.false;
     });
 
     it("keeps the ordinary actions off the bar while it waits for discards: just Use and Declare", () => {
