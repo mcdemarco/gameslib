@@ -910,6 +910,22 @@ describe("Gnostica: activate/play - major arcana chaining", () => {
             expect(g.stashes.get(1)).to.deep.equal([before[0] + 1, before[1], before[2] - 1]);
         });
 
+        it("Strength and Sun: the shortcut can't start without the size it ends at in the stash", () => {
+            const strength = (size: 1 | 2, stash: [number, number, number]): GnosticaGame => testGame({
+                board: [{ x: 0, y: 0, uid: "08", pieces: [[1, 1, "E"]] }, { x: 1, y: 0, uid: "2R", pieces: [[1, size, "N"]] }],
+                hands: [filler, filler], stashes: { 1: stash },
+            });
+            const sun = (stash: [number, number, number]): GnosticaGame => testGame({
+                board: [{ x: 0, y: 0, uid: "19", pieces: [[1, 3, "E"]] }, { x: 1, y: 0, uid: "2R" }],
+                hands: [filler, filler], stashes: { 1: stash },
+            });
+            expect(strength(1, [3, 0, 0]).validateMove("use 08/with m0.1 grow n0.1").valid).to.be.false;
+            expect(strength(1, [3, 0, 1]).validateMove("use 08/with m0.1 grow n0.1")).to.deep.include({ valid: true, complete: -1 });
+            expect(strength(2, [3, 4, 0]).validateMove("use 08/with m0.1 grow n0.2").valid).to.be.false;
+            expect(sun([0, 0, 2]).validateMove("use 19/with m0.3 at n0 create U").valid).to.be.false;
+            expect(sun([0, 1, 2]).validateMove("use 19/with m0.3 at n0 create U")).to.deep.include({ valid: true, complete: -1 });
+        });
+
         it("Sun: the grow is held to the created piece only when the shortcut was needed to create it", () => {
             const board = [{ x: 0, y: 0, uid: "19", pieces: [[1, 1, "E"], [1, 2, "U"]] as TestPiece[] }];
             const g = testGame({ board, hands: [filler, filler] });
@@ -5431,7 +5447,7 @@ describe("Gnostica: High Priestess sequenced obligation (turn-model)", () => {
         expect(g.continued).to.be.empty;
         const validated = g.validateMove(`decline 02 via 02`);
         expect(validated.valid).to.be.false;
-        expect(validated.message).to.eq(i18next.t("apgames:validation.gnostica.NOTHING_TO_DECLINE"));
+        expect(validated.message).to.eq(i18next.t("apgames:validation.gnostica.INVALID_MOVE", { reason: "NOTHING_TO_DECLINE" }));
     });
 
 });

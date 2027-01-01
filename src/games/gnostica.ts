@@ -63,14 +63,14 @@ export const gameApgamesEn = {
         MAY_CONTINUE: "Looks like a valid move. You may submit now, or keep going.",
         MAY_ORIENT: "Looks like a valid move. You may also click the piece's cell or an adjacent cell to change its orientation, or click Skip Reorient if available.",
         LOST_IN_VOID: "If you submit now, the piece in the void will be destroyed.",
-        REST_SKIPPED: "If you submit now, the rest of the card's power will be skipped.",
+        REST_SKIPPED: "If you submit now, the rest of the card's powers will be skipped.",
         NO_VICTIM_THERE: "There is no such enemy piece in that cell.",
         PAIRED_STEP_REQUIRED: "You may not skip this card's second power, because it would result in an illegal position.",
         SAME_TARGET_REQUIRED: "You may not target a different piece for this card's second power, because it would result in an illegal position.",
         SKIP_NOT_ALLOWED: "This card's first power can't be skipped.",
-        MOON_MUST_RESTORE_CAPACITY: "The Moon (XVIII) moved a piece into an already-full territory, so to obey the 3-piece limit it must destroy a piece there.", 
+        MOON_MUST_RESTORE_CAPACITY: "The Moon (XVIII) moved a piece into an already-full territory; to obey the 3-piece limit, it must destroy a piece there.", 
         MUST_BE_SPOT_CARD: "A newly created territory must be a spot card (ranks A through 10).",
-        MUST_PLACE_FIRST: "You have no pieces on the board, so you are required to use your entire turn to place one 1-pip pyramid onto the board.",
+        MUST_PLACE_FIRST: "You have no pieces on the board, so you are required to use your turn to place one 1-pip pyramid onto the board.",
         MUST_TARGET_ENEMY: "You must select an enemy in the target territory in order to create another enemy there.",
         MUST_TARGET_FACING: "You must target the cell which your minion is pointing at.",
         MUST_TARGET_SELF: "An upright minion must target its own cell.",
@@ -80,11 +80,10 @@ export const gameApgamesEn = {
         NOT_A_WASTELAND: "You may create territory only in a wasteland space.",
         NOT_IN_HAND: "That card is not in your hand.",
         NOT_YOUR_MINION: "The selected piece is not yours.",
-        NO_CARD_THERE: "There is no territory there to activate.",
+        NO_CARD_THERE: "There is no territory there to use. Click a territory with one of your minions on it to use it.",
         NO_MINIONS_THERE: "You must have a minion in the territory in order to use it.",
         NO_POWER_STEPS_HERE: "The move is incomplete.",
         NO_TERRITORY_THAT_WAY: "There is no territory there to move.",
-        NOTHING_TO_DECLINE: "There's nothing to decline right now.",
         ORIENT_NO_OP: "The piece is already facing in that direction.  Please choose a different direction or a different action.",
         PLACE_OCCUPIED: "Initial placements must be on an unoccupied territory or wasteland space.",
         PLACE_VOID: "You may not make an initial placement in the void.",
@@ -1009,7 +1008,7 @@ export class GnosticaGame extends GameBaseSequenced {
             return this.wordAwaitingInput(parsed, this.validateResumePendingPower(parsed));
         } else if (head === "decline") {
             // "decline" can only appear when continued is populated.
-            return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.NOTHING_TO_DECLINE") };
+            return { valid: false, complete: -1, message: i18next.t("apgames:validation.gnostica.INVALID_MOVE", { reason: "NOTHING_TO_DECLINE" }) };
         }
 
         // Mirrors move()'s own bid/redraw/phase gates - see their docs.
@@ -5194,7 +5193,7 @@ export class GnosticaGame extends GameBaseSequenced {
                 if (!opts.ignoreCapacity && pieceCount >= 3) {
                     return { key: "apgames:validation.gnostica.CELL_FULL" };
                 }
-                if (!opts.skipStashCheck && !this.hasStashAvailable(this.currplayer, 1)) {
+                if (!this.hasStashAvailable(this.currplayer, 1) && !(opts.skipStashCheck && this.hasStashAvailable(this.currplayer, 2))) {
                     return { key: "apgames:validation.gnostica.STASH_EMPTY", params: { playerNum: this.currplayer, size: 1 } };
                 }
                 return {};
@@ -5363,7 +5362,7 @@ export class GnosticaGame extends GameBaseSequenced {
                     return { key: "apgames:validation.gnostica.ALREADY_MAX_SIZE" };
                 }
                 const grownSize = (targetPiece.size + 1) as Pips;
-                if (!opts.skipStashCheck && !this.hasStashAvailable(targetPiece.owner, grownSize)) {
+                if (!this.hasStashAvailable(targetPiece.owner, grownSize) && !(opts.skipStashCheck && grownSize === 2 && this.hasStashAvailable(targetPiece.owner, 3))) {
                     return { key: "apgames:validation.gnostica.STASH_EMPTY", params: { playerNum: targetPiece.owner, size: grownSize } };
                 }
                 return {};

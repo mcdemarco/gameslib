@@ -7,7 +7,7 @@ export interface PrimitiveOpts {
     ignoreCapacity?: boolean;  // Empress/Emperor: bypass the normal 3-piece-per-territory cap.
     replacementSource?: "hand" | "discard"; // Tower/Star: the replacement card may be drawn from the discards instead.
     allowRandomDraw?: boolean; // Wheel of Fortune: the new territory may be drawn from the deck instead.
-    skipStashCheck?: boolean; // Sun/Strength: the same-target shortcut doesn't require a real stash piece.
+    skipStashCheck?: boolean; // Sun/Strength: the same-target shortcut needs only the size the second step ends at in the stash.
 }
 
 // A step's flags: its card's own, plus those a two-step shortcut adds (see computeShortcutOpts).
